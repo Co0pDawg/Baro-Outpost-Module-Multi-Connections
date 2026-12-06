@@ -2,3 +2,5 @@ luac.out
 __pycache__/
 *.pyc
 .orc/
+tests/csharp/bin/
+tests/csharp/obj/
