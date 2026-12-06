@@ -15,6 +15,8 @@ local MAX_PAIRS = 1          -- raise once one pair is proven in game
 local MAX_HULL_DISTANCE = 64 -- px between the two modules' hull edges
 local MAX_MISALIGN = 16      -- px between the two doorway centres, across the passage
 local TAG = "[OutpostMultiConnect]"
+-- Module authors: add this to a module's moduleflags to keep the mod from ever side-connecting it.
+local OPT_OUT_FLAG = "nomulticonnect"
 
 local function log(text) print(TAG .. " " .. text) end
 
@@ -111,13 +113,23 @@ local function own_hull_count(module, gap)
     return count
 end
 
+local function opted_out(module)
+    local info = module.Info and module.Info.OutpostModuleInfo
+    if info == nil then return false end
+    for flag in each(info.ModuleFlags) do
+        if string.lower(tostring(flag)) == OPT_OUT_FLAG then return true end
+    end
+    return false
+end
+
 -- Every unused doorway on a module's edge: { gap, module }. IDs are the keys: MoonSharp may wrap one C# object
 -- in different userdata values, so userdata is not used as a table key or compared with ==.
 local function unused_doorways(modules)
     local used, list = used_gaps(modules), {}
     for module in each(modules) do
+        local skip = opted_out(module)
         for entity in each(module.Entities) do
-            if is_gap(entity) and not used[entity.ID] and own_hull_count(module, entity) == 1 then
+            if not skip and is_gap(entity) and not used[entity.ID] and own_hull_count(module, entity) == 1 then
                 local door = entity.ConnectedDoor
                 if door == nil or door.UseBetweenOutpostModules then
                     table.insert(list, { gap = entity, module = module })
@@ -247,6 +259,12 @@ local function connect(sub, pair)
     child.ThisGap = pair.a.gap
     child.PreviousGap = pair.b.gap
     local entities = OutpostGenerator.GenerateHallway(sub, location_type(), child, sub.Info.OutpostGenerationParams)
+    GapStatic.UpdateHulls()
+    if not has_side_hallway(sub.OutpostModules, pair.a.gap) then
+        -- No hallway piece fits this pair (GenerateHallway picks from the available hallway modules, modded
+        -- ones included): report failure so the doorways are sealed again.
+        error("no hallway was built (no suitable hallway module?)", 0)
+    end
     return "hallway built (" .. tostring(entities.Count) .. " entities)"
 end
 
@@ -262,12 +280,25 @@ local function run(sub)
     if not is_player_outpost(sub) or sub.OutpostModules.Count < 2 then return end
     local pairs_found = find_pairs(sub.OutpostModules)
     log(#pairs_found .. " candidate pair(s) in " .. tostring(sub.Info.DisplayName))
+    local connected, failed = {}, false
     for index, pair in ipairs(pairs_found) do
         if index > MAX_PAIRS then
             log("  skipped (prototype limit " .. MAX_PAIRS .. "): " .. describe(pair))
         else
             local ok, result = pcall(connect, sub, pair)
-            log("  " .. describe(pair) .. ": " .. (ok and result or ("FAILED: " .. tostring(result))))
+            local label = pcall(describe, pair) and describe(pair) or "pair"
+            log("  " .. label .. ": " .. (ok and result or ("FAILED, left sealed: " .. tostring(result))))
+            if ok then table.insert(connected, pair) else failed = true end
+        end
+    end
+    if failed then
+        -- A failed pair may have been unsealed already. Run the game's own lock pass again to seal every doorway
+        -- not in a parent link, then reopen the pairs that did connect (their hallways are already there).
+        local ok, err = pcall(OutpostGenerator.LockUnusedDoors, sub.OutpostModules, true)
+        if not ok then log("re-seal FAILED: " .. tostring(err)) end
+        for _, pair in ipairs(connected) do
+            local reopened, reopen_err = pcall(connect, sub, pair)
+            if not reopened then log("  reopen FAILED: " .. tostring(reopen_err)) end
         end
     end
 end
