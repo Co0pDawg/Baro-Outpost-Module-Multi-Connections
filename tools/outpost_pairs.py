@@ -94,6 +94,24 @@ def analyse(outpost, label, max_distance):
             return h2[0] - h1[2], abs(ca[1] - cb[1]), faces, spacing
         return h2[1] - h1[3], abs(ca[0] - cb[0]), faces, spacing
 
+    def corridor_blocked(a, b, horizontal, own_a, own_b):
+        """Another hull (any module's, or a parent-link hallway's) lies between the two doorways."""
+        (c1, r1), (c2, r2) = sorted([(centre(gaps[a][0]), gaps[a][0]), (centre(gaps[b][0]), gaps[b][0])],
+                                    key=lambda pair: pair[0][0 if horizontal else 1])
+        if horizontal:
+            l, r, b_, t = r1[2], r2[0], max(r1[1], r2[1]), min(r1[3], r2[3])
+        else:
+            b_, t, l, r = r1[3], r2[1], max(r1[0], r2[0]), min(r1[2], r2[2])
+        l, b_, r, t = min(l, r) + 2, min(b_, t) + 2, max(l, r) - 2, max(b_, t) - 2
+        if l >= r or b_ >= t:
+            return False
+        return any(h not in (own_a, own_b) and h[0] < r and l < h[2] and h[1] < t and b_ < h[3]
+                   for h in hulls.values())
+
+    def size(g):
+        r, horizontal = gaps[g]
+        return (r[3] - r[1]) if horizontal else (r[2] - r[0])
+
     print(f"== {label}: {len(modules)} modules, {len(gaps)} gaps, {len(hulls)} hulls")
     for m in modules:
         print(f"  module {m.get('Index'):>2} {m.get('SubmarineInfo')} parent={m.get('PreviousModuleIndex', '-')}")
@@ -110,7 +128,9 @@ def analyse(outpost, label, max_distance):
             if owner[a] == owner[b] or gaps[a][1] != gaps[b][1]:
                 continue
             dist, misalign, faces, spacing = geometry(a, b)
-            if dist is None or not faces or spacing > 128 or dist < -1 or dist > max_distance or misalign > 16:
+            if (dist is None or not faces or spacing > max_distance + 128 or dist < -1 or dist > max_distance
+                    or misalign > 0.25 * min(size(a), size(b))
+                    or corridor_blocked(a, b, gaps[a][1], own_hull(a), own_hull(b))):
                 continue
             found += 1
             print(f"  CANDIDATE gaps {a}(m{owner[a]}, door {door_of.get(a)}) / {b}(m{owner[b]}, door {door_of.get(b)}) "
@@ -122,7 +142,7 @@ def analyse(outpost, label, max_distance):
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    max_distance = float(sys.argv[2]) if len(sys.argv) > 2 else 64
+    max_distance = float(sys.argv[2]) if len(sys.argv) > 2 else 600
     files = read_save(sys.argv[1])
     root = ET.fromstring(files["gamesession.xml"])
     for data in root.iter("PersistentOutpostData"):

@@ -12,10 +12,12 @@
 -- Prototype limits: connects at most MAX_PAIRS pairs; single player only; a removed neighbour leaves its
 -- side hallway behind (listed by omc_pairs as an orphan). No decompiled DLC code is copied here.
 
-local MAX_PAIRS = 1          -- raise once one pair is proven in game
-local MAX_HULL_DISTANCE = 64 -- px between the two modules' hull edges
-local MAX_MISALIGN = 16      -- px between the two doorway centres, across the passage
-local MAX_GAP_SPACING = 128  -- px between the two doorway centres, along the passage
+local MAX_PAIRS = 2          -- prototype cap; raise once pairs are proven in game
+-- The builder itself places modules up to 2500 px apart with a hallway between; side links stay shorter.
+local MAX_HULL_DISTANCE = 600     -- px between the two modules' hull edges
+local MAX_GAP_SPACING = MAX_HULL_DISTANCE + 128 -- px between the two doorway centres, along the passage
+local MAX_MISALIGN_FRACTION = 0.25 -- doorway centres may be offset across the passage by this share of the
+                                   -- narrower doorway (in game the Admin/Medical hatches were 17 px off of 128)
 local TAG = "[OutpostMultiConnect]"
 -- Module authors: add this to a module's moduleflags to keep the mod from ever side-connecting it.
 local OPT_OUT_FLAG = "nomulticonnect"
@@ -83,6 +85,34 @@ local function own_hull(module, gap)
         end
     end
     return best
+end
+
+-- True when a hull other than the pair's own two lies in the corridor between the two doorways, so a hallway
+-- there would cut through another module or a parent-link hallway.
+local function corridor_blocked(modules, first, second, horizontal, own_a, own_b)
+    local fl, fb, fr, ft = edges(first.gap)
+    local sl, sb, sr, st = edges(second.gap)
+    local l, b, r, t
+    if horizontal then
+        l, r = math.min(fr, sl), math.max(fr, sl)
+        b, t = math.max(fb, sb), math.min(ft, st)
+    else
+        b, t = math.min(ft, sb), math.max(ft, sb)
+        l, r = math.max(fl, sl), math.min(fr, sr)
+    end
+    l, b, r, t = l + 2, b + 2, r - 2, t - 2 -- ignore edge contact
+    if l >= r or b >= t then return false end
+    for module in each(modules) do
+        for _, list in ipairs({ module.Entities, module.HallwayEntities }) do
+            for entity in each(list) do
+                if is_hull(entity) and entity.ID ~= own_a.ID and entity.ID ~= own_b.ID then
+                    local hl, hb, hr, ht = edges(entity)
+                    if hl < r and l < hr and hb < t and b < ht then return true end
+                end
+            end
+        end
+    end
+    return false
 end
 
 -- A hull that belongs to no module, neither as a module entity nor as a parent-link hallway: a side hallway.
@@ -190,7 +220,9 @@ local function find_pairs(modules)
                     else
                         faces, spacing = fy > fhy and sy < shy, sy - fy
                     end
-                    if faces and spacing <= MAX_GAP_SPACING and distance >= -1 and distance <= MAX_HULL_DISTANCE and misalign <= MAX_MISALIGN then
+                    local max_misalign = math.min(a.gap.Size, b.gap.Size) * MAX_MISALIGN_FRACTION
+                    if faces and spacing <= MAX_GAP_SPACING and distance >= -1 and distance <= MAX_HULL_DISTANCE and misalign <= max_misalign
+                        and not corridor_blocked(modules, first, second, horizontal, ha, hb) then
                         table.insert(found, { a = first, b = second, horizontal = horizontal,
                             distance = distance, misalign = misalign })
                     end
