@@ -65,3 +65,14 @@ modded ones included. If no hallway fits a pair, the mod leaves that pair sealed
 
 To keep a module from ever being side-connected (an airlock, a reactor room, a decorative module), add
 `nomulticonnect` to its module flags in the outpost module info. Its parent link is not affected.
+
+## Installing a test build
+
+Download the zip from the [latest release](https://github.com/Co0pDawg/Baro-Outpost-Module-Multi-Connections/releases),
+back up your campaign save, copy the `OutpostMultiConnect` folder into `<Barotrauma>/LocalMods/`, and enable it with
+LuaCs in the Mods menu. `TESTER-README.txt` in the zip has the full usage notes.
+
+## License
+
+The code is MIT licensed (see `LICENSE`). Home & Harbor is a paid DLC by FakeFish/Undertow Games; this mod contains
+none of its code and needs it to run.
