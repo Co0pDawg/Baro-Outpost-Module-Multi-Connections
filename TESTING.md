@@ -65,3 +65,28 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
     Both doorways stay locked, a door there cannot be opened, there is no hole in the wall, and in the builder the
     doorway still shows as a doorway. A third facing pair, if your outpost has one, still connects: a failure
     does not use one of the two slots.
+
+## Builder screen (optional C# part, needs CsForBarotrauma)
+
+Allow the mod's C# code when LuaCs asks. Use a backup save. The console shows
+`[OutpostMultiConnect] builder screen part loaded (C#)` once the game has loaded, and no `not found in Home & Harbor`
+line.
+
+19. Snap: in the builder, drag the Medical module a little left or right and let go near its Admin doorway (it starts
+    17 px off). It lines up, and the console logs `snapped MedicalModule_02 N px left to line up with AdminModule_02L`
+    (or `right`). Save, reload: the Admin/Medical pair gets a hallway. This needs Medical's parent link to be
+    left-right, so the drag moves it sideways; if the drag moves it up and down, check 20 applies instead.
+20. No snap across the drag axis: drag a module whose side doorway is off in the direction the drag cannot move it
+    (for example a module attached left-right, with an up-down offset to its neighbour). Nothing snaps, and the console
+    logs `no snap for <module>: no facing side doorway within 24 px along the drag axis`.
+21. Squares: before the snap, the Admin and Medical doorway squares are red, and hovering shows
+    `near miss: offset 17 px: move MedicalModule_02 17 px left`. A pair that passes the connect rules shows two green
+    squares (the prototype still builds at most two new hallways per load).
+    Other doorway squares keep their usual colours.
+22. Side-link squares: the doorways of an existing side hallway (Farming/Crew) show a green outline, and hovering shows
+    `side hallway`. Placing a new module still works on the usual orange squares; the outlines are not placement targets.
+23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (prototype)` still
+    shows and checks 1 to 4 still pass; the builder shows no colours, no outlines and no snap.
+24. DLC update safety: after a Home & Harbor update, load once with the console open. Each renamed DLC name gives one
+    `not found in Home & Harbor: <name>` line and a `<feature>: off` line, the game does not crash, and the builder still
+    works as vanilla. A later error inside the builder logs one `... off for this session` line and nothing more.

@@ -55,6 +55,7 @@ only. It cannot see doors' "between modules" setting, module flags or docking po
 mod skips.
 
 Tests: `lua tests/run_tests.lua` runs the pair rules and the restore path against stub game objects.
+`dotnet run --project tests/csharp` runs the same pair-rule cases, and the snap cases, against the C# port.
 
 ## For outpost module authors
 
@@ -65,6 +66,33 @@ modded ones included. If no hallway fits a pair, the mod leaves that pair sealed
 
 To keep a module from ever being side-connected (an airlock, a reactor room, a decorative module), add
 `nomulticonnect` to its module flags in the outpost module info. Its parent link is not affected.
+
+## Optional C# part: the builder screen
+
+`OutpostMultiConnect/CSharp/Client` adds help in the Home & Harbor outpost builder. It needs **CsForBarotrauma**
+(LuaCs with C# scripting on). The first time a mod with C# loads, LuaCs asks whether to run its C# code. That code
+runs with full access to your computer, so allow it only if you trust the mod. It is client only. It builds
+nothing: the hallways are still built by the Lua part when the outpost loads. The one thing it changes is where a
+dragged module ends up (the snap below).
+
+- **Snap on release.** When you let go of a dragged module, a side doorway on it that faces a doorway on
+  another module, and is up to 24 px off along the drag direction, lines up at 0 px, as a parent link does.
+  The console logs `snapped <module> N px <direction> to line up with <other module>`, or why it did not snap.
+  A drag moves a module only along its attach axis, so an offset across that axis cannot be snapped. Parent-link
+  doorways, doorways that already have a side hallway, doorways a queued module will attach to and newly placed
+  (pending) modules are never snapped. The snap keeps the module's hallway within the builder's 0 to 2500 px, and
+  is cancelled if it would overlap another module, move the module down, or break more connecting pairs than it
+  makes.
+- **Doorway colours.** A doorway square (other than one a queued module will attach to) turns green when its pair passes the connect rules above (the prototype
+  still builds at most two new hallways per load), and red for a near miss, with the reason as its tooltip
+  (`near miss: offset 17 px: move MedicalModule_02 17 px left`).
+- **Side hallways.** A doorway that already opens onto a side hallway gets a green outline with the tooltip
+  `side hallway`.
+
+The rules are the Lua rules, ported to `PairRules.cs`; the two must change together. The C# part finds the
+DLC's builder screen by name. If a DLC update renames something, it logs one `not found in Home & Harbor: <name>`
+line per missing name and turns off only the features that need it. Without CsForBarotrauma, or with C# turned
+off, everything above is missing and the Lua part works as before.
 
 ## Installing a test build
 
