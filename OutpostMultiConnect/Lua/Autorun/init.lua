@@ -1057,3 +1057,29 @@ Game.AddCommand("omc_pairs",
         local ok, err = pcall(with_real_lists, list_pairs)
         if not ok then log("omc_pairs error: " .. tostring(err)) end
     end)
+
+-- Debug aid only: can LuaCs reach the Home & Harbor builder screen (internal DLC types)? Each step is guarded and
+-- printed, so one failure does not hide the others. It reads; it changes nothing.
+Game.AddCommand("omc_probe", "Outpost Module Multi-Connections: check access to the Home & Harbor builder screen.",
+    function()
+        local function step(name, fn)
+            local ok, result = pcall(fn)
+            log("probe " .. name .. ": " .. (ok and ("ok " .. tostring(result)) or ("FAILED " .. tostring(result))))
+            return ok and result or nil
+        end
+        for _, name in ipairs({ "HomeAndHarbor.OutpostBuilderUI", "HomeAndHarbor.OutpostBuilder",
+            "HomeAndHarbor.OutpostManagementUI" }) do
+            step("register " .. name, function() return LuaUserData.RegisterType(name) end)
+        end
+        local management = step("static OutpostManagementUI",
+            function() return LuaUserData.CreateStatic("HomeAndHarbor.OutpostManagementUI") end)
+        local instance = management
+            and step("OutpostManagementUI.Instance", function() return management.Instance end)
+        local builder_ui = instance and step("Instance.OutpostBuilderUI", function() return instance.OutpostBuilderUI end)
+        step("field access movingModule", function()
+            local descriptor = LuaUserData.RegisterType("HomeAndHarbor.OutpostBuilderUI")
+            LuaUserData.MakeFieldAccessible(descriptor, "movingModule")
+            LuaUserData.MakeFieldAccessible(descriptor, "miniMapGapElements")
+            return builder_ui and tostring(builder_ui.miniMapGapElements) or "no builder screen open"
+        end)
+    end)
