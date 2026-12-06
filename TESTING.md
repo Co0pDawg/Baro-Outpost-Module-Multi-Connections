@@ -24,3 +24,13 @@ Console lines start with `[OutpostMultiConnect]`; the logs land in `ConsoleLogs/
    behind. Note what happens: flooding, a floating hallway piece, or nothing. `omc_pairs` lists any orphan
    `side hallway hull`.
 9. Anything odd in the console (errors, `FAILED`, red text): paste the lines.
+
+## Modded modules (after the prototype passes)
+
+10. A modded module with a different size or gap layout (a Workshop Home & Harbor module pack, or a local
+    test copy of a vanilla module that is never published), placed next to another module with facing
+    doorways: `omc_pairs` lists the pair and the hallway fits it.
+11. The same module with `nomulticonnect` added to its module flags: `omc_pairs` no longer lists it, and no
+    side hallway is built.
+12. A pair with no suitable hallway module: the console says `FAILED, left sealed`, both doorways stay locked,
+    and other pairs still connect.
