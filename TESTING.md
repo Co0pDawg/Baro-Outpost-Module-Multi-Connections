@@ -3,7 +3,7 @@
 **Back up your campaign save first.** A wrong connection can flood the outpost. Saves are in
 `%LOCALAPPDATA%/Daedalic Entertainment GmbH/Barotrauma/`; copy the `.save` file somewhere safe.
 
-The prototype connects at most **one** side pair per player outpost. Report each check as `# pass/fail note`.
+The prototype connects at most **one** side pair per player outpost and does nothing in multiplayer. Report each check as `# pass/fail note`.
 Console lines start with `[OutpostMultiConnect]`; the logs land in `ConsoleLogs/`.
 
 0. Main menu, LuaCs on, mod enabled: the console shows `[OutpostMultiConnect] loaded (prototype)`.
@@ -16,6 +16,7 @@ Console lines start with `[OutpostMultiConnect]`; the logs land in `ConsoleLogs/
 4. Water: watch the new hallway for a minute. No flooding, no leak warnings, oxygen normal.
 5. Bots: order a bot to a spot whose shortest path uses the new connection (e.g. Medical to Admin). It walks
    through it.
+5b. Outpost NPCs (dwellers) also walk through the new connection when their route uses it.
 6. Save and quit, then load again (no builder changes). The connection is still open, `omc_pairs` shows the
    hallway once (not two hallways stacked), and the console says `reopened (hallway already there)`.
 7. Add a module elsewhere with the builder and let it build. After the next load, the side connection is still

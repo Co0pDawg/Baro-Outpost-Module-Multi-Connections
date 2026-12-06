@@ -5,8 +5,9 @@
 -- doorways on different modules that face each other and sit close together, and builds the same hallway
 -- the game builds for a parent link, through the public vanilla OutpostGenerator.GenerateHallway.
 --
--- Hook: a postfix on the public vanilla OutpostGenerator.SetDevicesPlayerTeamInteractable(Submarine). The DLC
--- calls it only for player-owned outposts, on every load, after its lock pass; vanilla never calls it.
+-- Hook: a prefix on the public vanilla OutpostGenerator.SetDevicesPlayerTeamInteractable(Submarine). The DLC
+-- calls it only for player-owned outposts, on every load, after its lock pass; vanilla never calls it. Running
+-- before it lets that method make the new hallway's items usable by the player team, as for every other item.
 --
 -- Prototype limits: connects at most MAX_PAIRS pairs; single player only; a removed neighbour leaves its
 -- side hallway behind (listed by omc_pairs as an orphan). No decompiled DLC code is copied here.
@@ -14,6 +15,7 @@
 local MAX_PAIRS = 1          -- raise once one pair is proven in game
 local MAX_HULL_DISTANCE = 64 -- px between the two modules' hull edges
 local MAX_MISALIGN = 16      -- px between the two doorway centres, across the passage
+local MAX_GAP_SPACING = 128  -- px between the two doorway centres, along the passage
 local TAG = "[OutpostMultiConnect]"
 -- Module authors: add this to a module's moduleflags to keep the mod from ever side-connecting it.
 local OPT_OUT_FLAG = "nomulticonnect"
@@ -34,7 +36,6 @@ for _, name in ipairs({ "Barotrauma.PlacedModule", "Barotrauma.OutpostGenerator"
 end
 local PlacedModule = LuaUserData.CreateStatic("Barotrauma.PlacedModule", true)
 local OutpostGenerator = LuaUserData.CreateStatic("Barotrauma.OutpostGenerator")
-local GapStatic = LuaUserData.CreateStatic("Barotrauma.Gap")
 local MapEntityStatic = LuaUserData.CreateStatic("Barotrauma.MapEntity")
 local GapPosition = LuaUserData.CreateEnumTable("Barotrauma.OutpostModuleInfo+GapPosition")
 
@@ -165,11 +166,20 @@ local function find_pairs(modules)
                         local _, second_bottom = edges(second == a and ha or hb)
                         distance, misalign = second_bottom - first_top, math.abs(ax - bx)
                     end
-                    -- The first doorway must face the second: on the right (top) edge of its own hull.
+                    -- Both doorways must face each other: the first on the right (top) side of its own hull, the
+                    -- second on the left (bottom) side of its own, and the two close along the passage. Otherwise
+                    -- a far-side doorway of the second module, level with the near one, could be picked.
                     local fx, fy = centre(first.gap)
                     local fhx, fhy = centre(first == a and ha or hb)
-                    local faces = (horizontal and fx > fhx) or (not horizontal and fy > fhy)
-                    if faces and distance >= -1 and distance <= MAX_HULL_DISTANCE and misalign <= MAX_MISALIGN then
+                    local sx, sy = centre(second.gap)
+                    local shx, shy = centre(second == a and ha or hb)
+                    local faces, spacing
+                    if horizontal then
+                        faces, spacing = fx > fhx and sx < shx, sx - fx
+                    else
+                        faces, spacing = fy > fhy and sy < shy, sy - fy
+                    end
+                    if faces and spacing <= MAX_GAP_SPACING and distance >= -1 and distance <= MAX_HULL_DISTANCE and misalign <= MAX_MISALIGN then
                         table.insert(found, { a = first, b = second, horizontal = horizontal,
                             distance = distance, misalign = misalign })
                     end
@@ -247,10 +257,23 @@ local function stand_in(real, parent, gap_position)
     return copy
 end
 
+-- Re-link one gap to the hulls beside it (Gap.Move runs FindHulls for that gap only). Gap.UpdateHulls would
+-- re-link every gap, including the sealed ones the lock pass unlinked on purpose.
+local function relink(gap)
+    gap:Move(Vector2.__new(0, 0))
+end
+
+local function remove_all(entities)
+    for entity in each(entities) do
+        if not entity.Removed then pcall(function() entity:Remove() end) end
+    end
+end
+
 local function connect(sub, pair)
     unseal(pair.a.gap)
     unseal(pair.b.gap)
-    GapStatic.UpdateHulls()
+    relink(pair.a.gap)
+    relink(pair.b.gap)
     if has_side_hallway(sub.OutpostModules, pair.a.gap) then
         return "reopened (hallway already there)"
     end
@@ -259,10 +282,17 @@ local function connect(sub, pair)
     child.ThisGap = pair.a.gap
     child.PreviousGap = pair.b.gap
     local entities = OutpostGenerator.GenerateHallway(sub, location_type(), child, sub.Info.OutpostGenerationParams)
-    GapStatic.UpdateHulls()
-    if not has_side_hallway(sub.OutpostModules, pair.a.gap) then
+    local built = false
+    for entity in each(entities) do
+        if is_hull(entity) then built = true end
+    end
+    if not built then
         -- No hallway piece fits this pair (GenerateHallway picks from the available hallway modules, modded
-        -- ones included): report failure so the doorways are sealed again.
+        -- ones included). It wires the junction boxes before picking the piece and keeps those wires in the
+        -- stand-in's HallwayEntities, so remove them and anything returned, then report failure so the
+        -- doorways are sealed again.
+        remove_all(entities)
+        remove_all(child.HallwayEntities)
         error("no hallway was built (no suitable hallway module?)", 0)
     end
     return "hallway built (" .. tostring(entities.Count) .. " entities)"
@@ -277,6 +307,8 @@ local function describe(pair)
 end
 
 local function run(sub)
+    -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
+    if Game.IsMultiplayer then return end
     if not is_player_outpost(sub) or sub.OutpostModules.Count < 2 then return end
     local pairs_found = find_pairs(sub.OutpostModules)
     log(#pairs_found .. " candidate pair(s) in " .. tostring(sub.Info.DisplayName))
@@ -303,12 +335,12 @@ local function run(sub)
     end
 end
 
-local ok_patch, patch_err = pcall(Hook.Patch, "OutpostMultiConnect.afterPlayerOutpostLoad",
+local ok_patch, patch_err = pcall(Hook.Patch, "OutpostMultiConnect.playerOutpostLoaded",
     "Barotrauma.OutpostGenerator", "SetDevicesPlayerTeamInteractable",
     function(_, ptable)
         local ok, err = pcall(run, ptable["outpost"])
         if not ok then log("error: " .. tostring(err)) end
-    end, Hook.HookMethodType.After)
+    end, Hook.HookMethodType.Before)
 log(ok_patch and "loaded (prototype)" or ("patch FAILED: " .. tostring(patch_err)))
 
 -- Debug aid only: list candidate pairs and side hallways in the loaded player outpost.
