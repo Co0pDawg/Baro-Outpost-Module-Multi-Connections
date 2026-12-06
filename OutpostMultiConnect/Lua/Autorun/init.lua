@@ -258,7 +258,6 @@ local function unseal(gap)
     if door ~= nil then
         door.Stuck = 0
         door.Item.NonInteractable = false
-        door.IsEnabled = true
         door.Item:SetDisabled(false)
         local panel = door.Item:GetComponentString("ConnectionPanel")
         if panel ~= nil then panel.TemporarilyLocked = false end
