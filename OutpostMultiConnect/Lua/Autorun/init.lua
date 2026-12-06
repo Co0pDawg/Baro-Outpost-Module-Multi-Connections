@@ -28,9 +28,20 @@ local function each(collection)
     return collection
 end
 
+-- Count by iterating, so it works whether or not the collection exposes Count to Lua.
+local function count(collection)
+    local n = 0
+    for _ in each(collection) do n = n + 1 end
+    return n
+end
+
 for _, name in ipairs({ "Barotrauma.PlacedModule", "Barotrauma.OutpostGenerator", "Barotrauma.Gap",
     "Barotrauma.Hull", "Barotrauma.WayPoint", "Barotrauma.Items.Components.Door",
-    "Barotrauma.Items.Components.ConnectionPanel", "Barotrauma.OutpostGenerationParams" }) do
+    "Barotrauma.Items.Components.ConnectionPanel", "Barotrauma.OutpostGenerationParams",
+    -- Generic lists Lua reads (Submarine.OutpostModules, PlacedModule.Entities/HallwayEntities, the hallway
+    -- result). In game, Submarine.OutpostModules.Count read as nil before its list type was registered.
+    "System.Collections.Generic.List`1[[Barotrauma.PlacedModule, Barotrauma]]",
+    "System.Collections.Generic.List`1[[Barotrauma.MapEntity, Barotrauma]]" }) do
     local ok, err = pcall(LuaUserData.RegisterType, name)
     if not ok then log("could not register " .. name .. ": " .. tostring(err)) end
 end
@@ -295,7 +306,7 @@ local function connect(sub, pair)
         remove_all(child.HallwayEntities)
         error("no hallway was built (no suitable hallway module?)", 0)
     end
-    return "hallway built (" .. tostring(entities.Count) .. " entities)"
+    return "hallway built (" .. tostring(count(entities)) .. " entities)"
 end
 
 local function describe(pair)
@@ -309,7 +320,7 @@ end
 local function run(sub)
     -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
     if Game.IsMultiplayer then return end
-    if not is_player_outpost(sub) or sub.OutpostModules.Count < 2 then return end
+    if not is_player_outpost(sub) or count(sub.OutpostModules) < 2 then return end
     local pairs_found = find_pairs(sub.OutpostModules)
     log(#pairs_found .. " candidate pair(s) in " .. tostring(sub.Info.DisplayName))
     local connected, failed = {}, false
