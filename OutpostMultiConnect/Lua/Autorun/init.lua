@@ -344,7 +344,7 @@ local ok_patch, patch_err = pcall(Hook.Patch, "OutpostMultiConnect.playerOutpost
 log(ok_patch and "loaded (prototype)" or ("patch FAILED: " .. tostring(patch_err)))
 
 -- Debug aid only: list candidate pairs and side hallways in the loaded player outpost.
-Game.AddCommand("omc_pairs", "Outpost Multi-Connect: list candidate doorway pairs in the player outpost.",
+Game.AddCommand("omc_pairs", "Outpost Module Multi-Connections: list candidate module doorway pairs in the player outpost.",
     function()
         for sub in each(Submarine.Loaded) do
             if is_player_outpost(sub) then
