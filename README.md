@@ -74,5 +74,5 @@ LuaCs in the Mods menu. `TESTER-README.txt` in the zip has the full usage notes.
 
 ## License
 
-The code is MIT licensed (see `LICENSE`). Home & Harbor is a paid DLC by FakeFish/Undertow Games; this mod contains
+The code is MIT licensed (see `LICENSE`). Home & Harbor is a paid Barotrauma DLC; this mod contains
 none of its code and needs it to run.
