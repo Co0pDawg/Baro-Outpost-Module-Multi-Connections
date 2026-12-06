@@ -3,10 +3,10 @@
 **Back up your campaign save first.** A wrong connection can flood the outpost. Saves are in
 `%LOCALAPPDATA%/Daedalic Entertainment GmbH/Barotrauma/`; copy the `.save` file somewhere safe.
 
-The prototype connects at most **one** side pair per player outpost and does nothing in multiplayer. Report each check as `# pass/fail note`.
+The prototype connects at most **two** side pairs per player outpost and does nothing in multiplayer. Report each check as `# pass/fail note`.
 Console lines start with `[OutpostMultiConnect]`; the logs land in `ConsoleLogs/`.
 
-0. Main menu, LuaCs on, mod enabled: the console shows `[OutpostMultiConnect] loaded (prototype)`.
+0. Load the campaign (LuaCs runs Lua only once a game session starts, not at the main menu): the console shows `[OutpostMultiConnect] loaded (prototype)`.
 1. Load the campaign and dock at the Research player outpost. The console shows `1 candidate pair(s)` or
    more and, for the first, `hallway built (N entities)` or `FAILED: ...` (copy the whole line).
 2. Expected pair in your save: the up-down hatch between the Admin module and the Medical module (gaps 3124
