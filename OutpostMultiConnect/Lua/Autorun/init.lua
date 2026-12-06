@@ -1075,7 +1075,8 @@ Game.AddCommand("omc_probe", "Outpost Module Multi-Connections: check access to 
             function() return LuaUserData.CreateStatic("HomeAndHarbor.OutpostManagementUI") end)
         local instance = management
             and step("OutpostManagementUI.Instance", function() return management.Instance end)
-        local builder_ui = instance and step("Instance.OutpostBuilderUI", function() return instance.OutpostBuilderUI end)
+        local builder_ui = instance
+            and step("Instance.OutpostBuilderUI", function() return instance.OutpostBuilderUI end)
         step("field access movingModule", function()
             local descriptor = LuaUserData.RegisterType("HomeAndHarbor.OutpostBuilderUI")
             LuaUserData.MakeFieldAccessible(descriptor, "movingModule")
