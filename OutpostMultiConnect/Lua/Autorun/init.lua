@@ -1,0 +1,301 @@
+-- Outpost Module Multi-Connections: PROTOTYPE.
+--
+-- In a Home & Harbor player outpost, every module links only to its parent; the lock pass
+-- (OutpostGenerator.LockUnusedDoors) seals every other doorway. This prototype finds pairs of sealed
+-- doorways on different modules that face each other and sit close together, and builds the same hallway
+-- the game builds for a parent link, through the public vanilla OutpostGenerator.GenerateHallway.
+--
+-- Hook: a postfix on the public vanilla OutpostGenerator.SetDevicesPlayerTeamInteractable(Submarine). The DLC
+-- calls it only for player-owned outposts, on every load, after its lock pass; vanilla never calls it.
+--
+-- Prototype limits: connects at most MAX_PAIRS pairs; single player only; a removed neighbour leaves its
+-- side hallway behind (listed by omc_pairs as an orphan). No decompiled DLC code is copied here.
+
+local MAX_PAIRS = 1          -- raise once one pair is proven in game
+local MAX_HULL_DISTANCE = 64 -- px between the two modules' hull edges
+local MAX_MISALIGN = 16      -- px between the two doorway centres, across the passage
+local TAG = "[OutpostMultiConnect]"
+
+local function log(text) print(TAG .. " " .. text) end
+
+-- Iterate a C# collection (MoonSharp enumerates an IEnumerable in a generic for; pairs() fails on userdata).
+local function each(collection)
+    if collection == nil then error("collection is nil", 2) end
+    return collection
+end
+
+for _, name in ipairs({ "Barotrauma.PlacedModule", "Barotrauma.OutpostGenerator", "Barotrauma.Gap",
+    "Barotrauma.Hull", "Barotrauma.WayPoint", "Barotrauma.Items.Components.Door",
+    "Barotrauma.Items.Components.ConnectionPanel", "Barotrauma.OutpostGenerationParams" }) do
+    local ok, err = pcall(LuaUserData.RegisterType, name)
+    if not ok then log("could not register " .. name .. ": " .. tostring(err)) end
+end
+local PlacedModule = LuaUserData.CreateStatic("Barotrauma.PlacedModule", true)
+local OutpostGenerator = LuaUserData.CreateStatic("Barotrauma.OutpostGenerator")
+local GapStatic = LuaUserData.CreateStatic("Barotrauma.Gap")
+local MapEntityStatic = LuaUserData.CreateStatic("Barotrauma.MapEntity")
+local GapPosition = LuaUserData.CreateEnumTable("Barotrauma.OutpostModuleInfo+GapPosition")
+
+-- Geometry ------------------------------------------------------------------------------------------------
+-- WorldRect: X = left, Y = top, Width, Height (y up). Returns left, bottom, right, top.
+local function edges(entity)
+    local r = entity.WorldRect
+    return r.X, r.Y - r.Height, r.X + r.Width, r.Y
+end
+
+local function centre(entity)
+    local l, b, r, t = edges(entity)
+    return (l + r) / 2, (b + t) / 2
+end
+
+local function touches(a, b, slack)
+    local al, ab, ar, at = edges(a)
+    local bl, bb, br, bt = edges(b)
+    return al - slack <= br and bl - slack <= ar and ab - slack <= bt and bb - slack <= at
+end
+
+local function is_hull(entity) return LuaUserData.IsTargetType(entity, "Barotrauma.Hull") end
+local function is_gap(entity) return LuaUserData.IsTargetType(entity, "Barotrauma.Gap") end
+
+-- The hull of the gap's own module that touches the gap and is nearest its centre.
+local function own_hull(module, gap)
+    local gx, gy = centre(gap)
+    local best, best_d
+    for entity in each(module.Entities) do
+        if is_hull(entity) and touches(gap, entity, 3) then
+            local hx, hy = centre(entity)
+            local d = (hx - gx) ^ 2 + (hy - gy) ^ 2
+            if best_d == nil or d < best_d then best, best_d = entity, d end
+        end
+    end
+    return best
+end
+
+-- A hull that belongs to no module, neither as a module entity nor as a parent-link hallway: a side hallway.
+local function is_side_hallway_hull(modules, hull)
+    for module in each(modules) do
+        if module.Entities:Contains(hull) or module.HallwayEntities:Contains(hull) then return false end
+    end
+    return true
+end
+
+local function has_side_hallway(modules, gap)
+    for linked in each(gap.linkedTo) do
+        if is_hull(linked) and is_side_hallway_hull(modules, linked) then return true end
+    end
+    return false
+end
+
+-- Candidates ------------------------------------------------------------------------------------------------
+local function is_player_outpost(sub)
+    if sub == nil or sub.Info == nil then return false end
+    local params = sub.Info.OutpostGenerationParams
+    return params ~= nil and tostring(params.Identifier) == "playeroutpost"
+end
+
+local function used_gaps(modules)
+    local used = {}
+    for module in each(modules) do
+        if module.ThisGap ~= nil then used[module.ThisGap.ID] = true end
+        if module.PreviousGap ~= nil then used[module.PreviousGap.ID] = true end
+    end
+    return used
+end
+
+-- Number of the module's hulls that touch the gap (2 means a doorway inside the module, not on its edge).
+local function own_hull_count(module, gap)
+    local count = 0
+    for entity in each(module.Entities) do
+        if is_hull(entity) and touches(gap, entity, 3) then count = count + 1 end
+    end
+    return count
+end
+
+-- Every unused doorway on a module's edge: { gap, module }. IDs are the keys: MoonSharp may wrap one C# object
+-- in different userdata values, so userdata is not used as a table key or compared with ==.
+local function unused_doorways(modules)
+    local used, list = used_gaps(modules), {}
+    for module in each(modules) do
+        for entity in each(module.Entities) do
+            if is_gap(entity) and not used[entity.ID] and own_hull_count(module, entity) == 1 then
+                local door = entity.ConnectedDoor
+                if door == nil or door.UseBetweenOutpostModules then
+                    table.insert(list, { gap = entity, module = module })
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- Pairs of facing doorways on different modules: { a, b, horizontal, distance, misalign }, where a is the left
+-- (or bottom) doorway, so its gap sits on its module's Right (or Top) edge. A doorway is in one pair at most.
+local function find_pairs(modules)
+    local doorways, found = unused_doorways(modules), {}
+    for i = 1, #doorways do
+        for j = i + 1, #doorways do
+            local a, b = doorways[i], doorways[j]
+            if a.module.Index ~= b.module.Index and a.gap.IsHorizontal == b.gap.IsHorizontal then
+                local ha, hb = own_hull(a.module, a.gap), own_hull(b.module, b.gap)
+                if ha ~= nil and hb ~= nil then
+                    local ax, ay = centre(a.gap)
+                    local bx, by = centre(b.gap)
+                    local horizontal = a.gap.IsHorizontal
+                    local first, second, distance, misalign
+                    if horizontal then
+                        if ax <= bx then first, second = a, b else first, second = b, a end
+                        local _, _, first_right = edges(first == a and ha or hb)
+                        local second_left = edges(second == a and ha or hb)
+                        distance, misalign = second_left - first_right, math.abs(ay - by)
+                    else
+                        if ay <= by then first, second = a, b else first, second = b, a end
+                        local _, _, _, first_top = edges(first == a and ha or hb)
+                        local _, second_bottom = edges(second == a and ha or hb)
+                        distance, misalign = second_bottom - first_top, math.abs(ax - bx)
+                    end
+                    -- The first doorway must face the second: on the right (top) edge of its own hull.
+                    local fx, fy = centre(first.gap)
+                    local fhx, fhy = centre(first == a and ha or hb)
+                    local faces = (horizontal and fx > fhx) or (not horizontal and fy > fhy)
+                    if faces and distance >= -1 and distance <= MAX_HULL_DISTANCE and misalign <= MAX_MISALIGN then
+                        table.insert(found, { a = first, b = second, horizontal = horizontal,
+                            distance = distance, misalign = misalign })
+                    end
+                end
+            end
+        end
+    end
+    -- Closest pairs first; then drop any pair that reuses a doorway.
+    table.sort(found, function(x, y)
+        if x.distance + x.misalign ~= y.distance + y.misalign then
+            return x.distance + x.misalign < y.distance + y.misalign
+        end
+        return x.a.gap.ID < y.a.gap.ID
+    end)
+    local taken, result = {}, {}
+    for _, pair in ipairs(found) do
+        if not taken[pair.a.gap.ID] and not taken[pair.b.gap.ID] then
+            taken[pair.a.gap.ID], taken[pair.b.gap.ID] = true, true
+            table.insert(result, pair)
+        end
+    end
+    return result
+end
+
+-- Connecting --------------------------------------------------------------------------------------------------
+-- Undo what the lock pass did to one doorway and put it in the in-use state: unstick and unlock its door,
+-- enable door, gap and waypoints, and set each structure or item linked to the door the way the lock pass sets
+-- it for a doorway in use (disabled when flagged RemoveIfLinkedOutpostDoorInUse; junction boxes untouched).
+-- A doorless gap's overlapping walls are disabled by GenerateHallway itself.
+local function unseal(gap)
+    gap:SetDisabled(false)
+    local door = gap.ConnectedDoor
+    if door ~= nil then
+        door.Stuck = 0
+        door.Item.NonInteractable = false
+        door.IsEnabled = true
+        door.Item:SetDisabled(false)
+        local panel = door.Item:GetComponentString("ConnectionPanel")
+        if panel ~= nil then panel.TemporarilyLocked = false end
+        for linked in each(door.Item.linkedTo) do
+            if LuaUserData.IsTargetType(linked, "Barotrauma.Structure") then
+                linked:SetDisabled(linked.RemoveIfLinkedOutpostDoorInUse)
+            elseif LuaUserData.IsTargetType(linked, "Barotrauma.Item")
+                and linked:GetComponentString("PowerTransfer") == nil then
+                linked:SetDisabled(linked.RemoveIfLinkedOutpostDoorInUse)
+            end
+        end
+    end
+    for entity in each(MapEntityStatic.MapEntityList) do
+        if LuaUserData.IsTargetType(entity, "Barotrauma.WayPoint") then
+            local wp_gap, wp_door = entity.ConnectedGap, entity.ConnectedDoor
+            if (wp_gap ~= nil and wp_gap.ID == gap.ID)
+                or (door ~= nil and wp_door ~= nil and wp_door.Item.ID == door.Item.ID) then
+                entity:SetDisabled(false)
+            end
+        end
+    end
+end
+
+local function location_type()
+    local level = Level.Loaded
+    if level ~= nil and level.StartLocation ~= nil then return level.StartLocation.Type end
+    local session = Game.GameSession
+    if session ~= nil and session.Map ~= nil and session.Map.CurrentLocation ~= nil then
+        return session.Map.CurrentLocation.Type
+    end
+    return nil
+end
+
+-- A stand-in module record that carries a real module's info and entities. The vanilla constructor marks the
+-- parent's UsedGapPositions, so the stand-in parent is a throwaway too: no real module is changed.
+local function stand_in(real, parent, gap_position)
+    local copy = PlacedModule.__new(-1, real.Info, parent, gap_position)
+    for entity in each(real.Entities) do copy.Entities:Add(entity) end
+    return copy
+end
+
+local function connect(sub, pair)
+    unseal(pair.a.gap)
+    unseal(pair.b.gap)
+    GapStatic.UpdateHulls()
+    if has_side_hallway(sub.OutpostModules, pair.a.gap) then
+        return "reopened (hallway already there)"
+    end
+    local parent = stand_in(pair.b.module, nil, GapPosition.None)
+    local child = stand_in(pair.a.module, parent, pair.horizontal and GapPosition.Right or GapPosition.Top)
+    child.ThisGap = pair.a.gap
+    child.PreviousGap = pair.b.gap
+    local entities = OutpostGenerator.GenerateHallway(sub, location_type(), child, sub.Info.OutpostGenerationParams)
+    return "hallway built (" .. tostring(entities.Count) .. " entities)"
+end
+
+local function describe(pair)
+    return string.format("%s gap %d (module %d %s) <-> gap %d (module %d %s): distance %.0f px, misalign %.0f px",
+        pair.horizontal and "left-right" or "up-down",
+        pair.a.gap.ID, pair.a.module.Index, tostring(pair.a.module.Info.Name),
+        pair.b.gap.ID, pair.b.module.Index, tostring(pair.b.module.Info.Name),
+        pair.distance, pair.misalign)
+end
+
+local function run(sub)
+    if not is_player_outpost(sub) or sub.OutpostModules.Count < 2 then return end
+    local pairs_found = find_pairs(sub.OutpostModules)
+    log(#pairs_found .. " candidate pair(s) in " .. tostring(sub.Info.DisplayName))
+    for index, pair in ipairs(pairs_found) do
+        if index > MAX_PAIRS then
+            log("  skipped (prototype limit " .. MAX_PAIRS .. "): " .. describe(pair))
+        else
+            local ok, result = pcall(connect, sub, pair)
+            log("  " .. describe(pair) .. ": " .. (ok and result or ("FAILED: " .. tostring(result))))
+        end
+    end
+end
+
+local ok_patch, patch_err = pcall(Hook.Patch, "OutpostMultiConnect.afterPlayerOutpostLoad",
+    "Barotrauma.OutpostGenerator", "SetDevicesPlayerTeamInteractable",
+    function(_, ptable)
+        local ok, err = pcall(run, ptable["outpost"])
+        if not ok then log("error: " .. tostring(err)) end
+    end, Hook.HookMethodType.After)
+log(ok_patch and "loaded (prototype)" or ("patch FAILED: " .. tostring(patch_err)))
+
+-- Debug aid only: list candidate pairs and side hallways in the loaded player outpost.
+Game.AddCommand("omc_pairs", "Outpost Multi-Connect: list candidate doorway pairs in the player outpost.",
+    function()
+        for sub in each(Submarine.Loaded) do
+            if is_player_outpost(sub) then
+                local pairs_found = find_pairs(sub.OutpostModules)
+                log(tostring(sub.Info.DisplayName) .. ": " .. #pairs_found .. " candidate pair(s)")
+                for _, pair in ipairs(pairs_found) do
+                    log("  " .. describe(pair) .. (has_side_hallway(sub.OutpostModules, pair.a.gap)
+                        and " [hallway present]" or ""))
+                end
+                for entity in each(MapEntityStatic.MapEntityList) do
+                    if is_hull(entity) and entity.Submarine ~= nil and entity.Submarine.ID == sub.ID and is_side_hallway_hull(sub.OutpostModules, entity) then
+                        log("  side hallway hull " .. entity.ID)
+                    end
+                end
+            end
+        end
+    end)
