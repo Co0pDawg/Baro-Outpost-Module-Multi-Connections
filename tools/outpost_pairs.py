@@ -78,18 +78,21 @@ def analyse(outpost, label, max_distance):
         return best
 
     def geometry(a, b):
-        """(hull-to-hull distance, misalignment) for two gaps of the same orientation."""
+        """(hull-to-hull distance, misalignment, faces, spacing) for two gaps of the same orientation.
+        faces: each doorway sits on the side of its own hull that points at the other doorway."""
         ra, horizontal = gaps[a]
         rb = gaps[b][0]
         ca, cb = centre(ra), centre(rb)
         ha, hb = own_hull(a), own_hull(b)
         if ha is None or hb is None:
-            return None, None
-        if horizontal:  # passage runs left-right
-            left, right = (ha, hb) if ca[0] < cb[0] else (hb, ha)
-            return right[0] - left[2], abs(ca[1] - cb[1])
-        top, bottom = (ha, hb) if ca[1] > cb[1] else (hb, ha)
-        return top[1] - bottom[3], abs(ca[0] - cb[0])
+            return None, None, False, None
+        axis = 0 if horizontal else 1  # passage runs left-right, or up-down
+        (c1, h1), (c2, h2) = sorted([(ca, ha), (cb, hb)], key=lambda pair: pair[0][axis])
+        faces = c1[axis] > centre(h1)[axis] and c2[axis] < centre(h2)[axis]
+        spacing = c2[axis] - c1[axis]
+        if horizontal:
+            return h2[0] - h1[2], abs(ca[1] - cb[1]), faces, spacing
+        return h2[1] - h1[3], abs(ca[0] - cb[0]), faces, spacing
 
     print(f"== {label}: {len(modules)} modules, {len(gaps)} gaps, {len(hulls)} hulls")
     for m in modules:
@@ -97,7 +100,7 @@ def analyse(outpost, label, max_distance):
     for m in modules:
         a, b = int(m.get("ThisGapId") or 0), int(m.get("PreviousGapId") or 0)
         if a in gaps and b in gaps:
-            dist, misalign = geometry(a, b)
+            dist, misalign, _, _ = geometry(a, b)
             print(f"  parent link m{m.get('Index')}: gaps {a}/{b} horizontal={gaps[a][1]} "
                   f"hull distance={dist} misalign={misalign} hallway={bool(m.get('HallwayEntityIds'))}")
     unused = sorted(g for g in gaps if g not in used and g in owner)
@@ -106,8 +109,8 @@ def analyse(outpost, label, max_distance):
         for b in unused[i + 1:]:
             if owner[a] == owner[b] or gaps[a][1] != gaps[b][1]:
                 continue
-            dist, misalign = geometry(a, b)
-            if dist is None or dist < -1 or dist > max_distance or misalign > gaps[a][0][3] - gaps[a][0][1] + 64:
+            dist, misalign, faces, spacing = geometry(a, b)
+            if dist is None or not faces or spacing > 128 or dist < -1 or dist > max_distance or misalign > 16:
                 continue
             found += 1
             print(f"  CANDIDATE gaps {a}(m{owner[a]}, door {door_of.get(a)}) / {b}(m{owner[b]}, door {door_of.get(b)}) "
