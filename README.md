@@ -4,7 +4,7 @@ A Barotrauma mod for the Home & Harbor outpost builder. Every module joins only 
 becomes a maze. This mod connects modules that sit side by side with facing doorways as well, using the
 game's own hallway code.
 
-**Status: prototype.** It builds at most two new side hallways per load and is single player only. See
+**Status: early release (v0.1.0).** It builds at most two new side hallways per load and is single player only. See
 `TESTING.md`.
 
 Needs LuaCs and the Home & Harbor DLC. The mod contains no DLC code. It hooks two public game methods the DLC
@@ -117,7 +117,7 @@ dragged module ends up (the snap below).
   and newly placed (pending) modules are never snapped. The snap keeps the module's hallway within the builder's 0 to 2500 px, and
   is cancelled if it would overlap another module, move the module down, or break more connecting pairs than it
   makes.
-- **Doorway colours.** A doorway square (other than one a queued module will attach to) turns green when its pair passes the connect rules above (the prototype
+- **Doorway colours.** A doorway square (other than one a queued module will attach to) turns green when its pair passes the connect rules above (the mod
   still builds at most two new hallways per load), and red for a near miss, with the reason as its tooltip
   (`near miss: offset 17 px: move MedicalModule_02 17 px left`).
 - **Side hallways.** A doorway that already opens onto a side hallway gets a green hatched box, like the game's
