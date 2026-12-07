@@ -12,7 +12,7 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
 10 → 16, 11 → 17, 12 → 18; 3, 5, 10, 11, 12 and 14 are new.
 
 0. Load the campaign (LuaCs runs Lua only once a game session starts, not at the main menu): the console shows
-   `[OutpostMultiConnect] loaded (prototype)`.
+   `[OutpostMultiConnect] loaded (v0.1.0)`.
 1. Dock at the Research player outpost. The console shows `1 candidate pair(s)` and, for the pair,
    `hallway built (N entities)` or `FAILED, left sealed: ...` (copy the whole line), then
    `reopened (hallway already there)` for it once the outpost is in place.
@@ -46,10 +46,22 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
     where M brings the gap to 33 px, and both doorways stay sealed.
 12. Not facing or not lined up: a doorway that faces away from its neighbour is not listed at all; a facing pair
     more than 4 px off is listed as `near miss ... offset N px: move ...`. Both stay sealed.
-13. Remove the Farming or Crew module (on a backup save). Expected prototype gap: the side hallway stays behind.
-    Note what happens: flooding, a floating hallway piece, or nothing. `omc_pairs` lists it as a
-    `side hallway hull`, and the console logs `orphan hallway at gap N` if the remaining doorway faces another.
-14. Multiplayer: host a multiplayer campaign with the mod enabled. The mod logs `loaded (prototype)` but builds
+13. Removal: on a backup save, drop an item (a toolbox, say) in the Farming/Crew side hallway, save, then remove the
+    Crew module in the builder. On the load that applies the removal (one load, not two) the console shows
+    `removed stale side hallway (no doorway at the other end) between FarmingModule_01 and nothing` and
+    `moved loose item N into hull M`. The hallway is gone
+    (no floating piece on the map, `omc_pairs` lists no `side hallway hull` for it), Farming's doorway there is
+    sealed (the door is closed and cannot be opened, no hole in the wall), nothing floods, and the dropped item lies in the
+    Farming module. No `STALE REMOVAL FAILED` line. Admin/Medical still opens. If you attached a lamp or similar to
+    the hallway wall before, it now lies loose in the Farming module. A doorway with no door (a plain opening) left
+    without a partner shows a wall again.
+13b. Move: on a backup save, move the Crew module along the Farming/Crew passage in the builder (closer or further,
+    still more than 32 px from Farming and lined up). After the next load the console shows `removed stale side
+    hallway (...)` for the old hallway and `hallway built (N entities)` for the pair: the hallway now sits between
+    the two doorways where they are, not where they were. Walk through it both ways; no water. Moving a module
+    2 px or less along the passage keeps the old hallway (no `removed` line); 3 px closer logs `overlaps ...`,
+    3 px further logs `3 px away from ...`.
+14. Multiplayer: host a multiplayer campaign with the mod enabled. The mod logs `loaded (v0.1.0)` but builds
     nothing and logs no candidate pairs.
 15. Anything odd in the console (errors, `FAILED`, `RESTORE FAILED`, `failed:` lines, red text): paste the lines.
 
@@ -83,10 +95,17 @@ line.
     `near miss: offset 17 px: move MedicalModule_02 17 px left`. A pair that passes the connect rules shows two green
     squares (the prototype still builds at most two new hallways per load).
     Other doorway squares keep their usual colours.
-22. Side-link squares: the doorways of an existing side hallway (Farming/Crew) show a green outline, and hovering shows
-    `side hallway`. Placing a new module still works on the usual orange squares; the outlines are not placement targets.
-23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (prototype)` still
+22. Side-link boxes: the doorways of an existing side hallway (Farming/Crew, Admin/Medical) show a green hatched box,
+    drawn like the game's own doorway squares, and hovering shows `side hallway`. Clicking one does nothing. Placing a
+    new module still works on the usual orange squares; the green boxes are not placement targets.
+23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.1.0)` still
     shows and checks 1 to 4 still pass; the builder shows no colours, no outlines and no snap.
 24. DLC update safety: after a Home & Harbor update, load once with the console open. Each renamed DLC name gives one
     `not found in Home & Harbor: <name>` line and a `<feature>: off` line, the game does not crash, and the builder still
     works as vanilla. A later error inside the builder logs one `... off for this session` line and nothing more.
+25. Snap a connected pair: drag the Medical module a little sideways and let go near Admin (their side hallway is
+    there, 3 px off). It snaps, and the console logs `snapped MedicalModule_02 3 px left to line up with AdminModule_02L
+    (its side hallway is rebuilt when the outpost next loads)` (or `right`). Save and reload: `omc_pairs` shows the
+    pair `[hallway present]` at `offset 0 px`, and the hallway opens at both ends. If the old hallway was more than
+    1 px off the new centre, the load logs `removed stale side hallway (off the doorways' centre by N px)` and
+    `hallway built`; snapping Medical 3 px left leaves the save's Admin/Medical hallway 1 px off, so it stays.
