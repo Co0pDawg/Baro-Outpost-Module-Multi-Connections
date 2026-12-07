@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lua-only (LuaCs). Lua/Autorun/init.lua runs for this package when it is enabled. Needs Home & Harbor. -->
+<contentpackage name="Outpost Module Multi-Connections" modversion="0.0.1" gameversion="1.15.34.1" corepackage="false">
+</contentpackage>
