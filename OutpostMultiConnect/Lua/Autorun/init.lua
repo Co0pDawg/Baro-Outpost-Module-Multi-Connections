@@ -11,19 +11,22 @@
 --    Submarine constructor's entity-load callback, before the outpost has a physics body. Until then the outpost's
 --    Position is zero, so world and local coordinates agree. GenerateHallway mixes the two (it centres the piece on
 --    the gaps' local Position minus the hull's WorldPosition), so it places a hallway correctly only there, as the
---    DLC's own parent-link hallways are. New hallways are built in this hook.
+--    DLC's own parent-link hallways are. This hook first removes every side hallway that no longer joins a pair
+--    that passes the rules, or no longer fits it (a module moved or was removed), then builds the new hallways,
+--    so a moved pair gets its hallway rebuilt where the pair is now.
 -- 2. Before OutpostGenerator.SetDevicesPlayerTeamInteractable(Submarine). The DLC calls it on every load of a
 --    player-owned outpost once the outpost is in place (after its lock pass, which it runs only when the outpost
---    changed) and when an outpost becomes player-owned. This hook runs the map-load setup on the new hallways,
---    reopens every side hallway, relinks oxygen, aligns ladders and logs near misses. Running before that method
---    lets it make the new hallway's items usable by the player team, as for every other item.
+--    changed) and when an outpost becomes player-owned. This hook removes the side hallways of modules the DLC
+--    removed after hook 1, runs the map-load setup on the new hallways, closes and locks doorways left without a
+--    partner, reopens every side hallway, relinks oxygen, aligns ladders and logs near misses. Running before that
+--    method lets it make the new hallway's items usable by the player team, as for every other item.
 -- State passes from hook 1 to hook 2 by entity ID only.
 --
 -- Every attempt snapshots both doorways first. If it fails, it removes what it added and restores the snapshot, so
 -- a failed pair stays exactly as it was.
 --
--- Prototype limits: builds at most MAX_PAIRS new hallways per load; single player only; a removed or moved
--- neighbour leaves its side hallway behind (logged as an orphan). No decompiled DLC code is copied here.
+-- Prototype limits: builds at most MAX_PAIRS new hallways per load; single player only. No decompiled DLC code is
+-- copied here.
 
 local MAX_PAIRS = 2               -- prototype cap on new hallways per load; raise once pairs are proven in game
 -- The builder itself places modules up to 2500 px apart with a hallway between; side links stay shorter.
@@ -874,9 +877,361 @@ local function log_near_misses(near)
     for _, pair in ipairs(near) do log("  near miss: " .. describe(pair, true) .. ": " .. pair.reason) end
 end
 
+-- Stale side hallways -----------------------------------------------------------------------------------------
+local FIXTURE_MARGIN = 64 -- px around a side-hallway hull in which its unowned fixtures lie
+local LOOSE_INSET = 16    -- px a moved loose item's centre stays inside its new hull's edges
+
+-- A fixture: an item in no inventory that is a door or has no Pickable component (GetComponent matches subclasses:
+-- Holdable, Wearable, Door). Anything else a player can move, even attached to a wall, and is never removed.
+local function is_fixture(item)
+    if item.ParentInventory ~= nil then return false end
+    if item:GetComponentString("Door") ~= nil then return true end
+    return item:GetComponentString("Pickable") == nil
+end
+
+-- The item's Holdable when it is attached to a wall, else nil.
+local function attached_holdable(item)
+    local holdable = item:GetComponentString("Holdable")
+    if holdable ~= nil and holdable.Attached then return holdable end
+    return nil
+end
+
+local function is_within(entity, hulls, margin)
+    local l, b, r, t = edges(entity)
+    for _, hull in ipairs(hulls) do
+        local hl, hb, hr, ht = edges(hull)
+        if l >= hl - margin and r <= hr + margin and b >= hb - margin and t <= ht + margin then return true end
+    end
+    return false
+end
+
+-- Side hallways as clusters: the side-hallway hulls (no module owns them; docking hulls, which are never saved, are
+-- left out), merged when their rects touch, each with the unowned structures, waypoints, gaps, fixture items and
+-- attached Holdables lying within a hull's rect expanded by FIXTURE_MARGIN, and the other loose items (unowned, in
+-- no inventory, not fixtures) whose centre lies in a hull. Attached Holdables count as loose items.
+-- { hulls, hull_ids, fixtures, structures, waypoints, gaps, loose }. Collected in full before anything is removed.
+local function side_clusters(view, sub)
+    local hulls, group = {}, {}
+    for _, hull in ipairs(view.side_hulls) do
+        if hull.ShouldBeSaved ~= false then table.insert(hulls, hull) end
+    end
+    local function root(i)
+        while group[i] ~= i do i = group[i] end
+        return i
+    end
+    for i = 1, #hulls do group[i] = i end
+    for i = 1, #hulls do
+        for j = i + 1, #hulls do
+            if touches(hulls[i], hulls[j], 1) then group[root(j)] = root(i) end
+        end
+    end
+    local clusters, by_root = {}, {}
+    for i, hull in ipairs(hulls) do
+        local cluster = by_root[root(i)]
+        if cluster == nil then
+            cluster = { hulls = {}, hull_ids = {}, fixtures = {}, structures = {}, waypoints = {}, gaps = {},
+                loose = {} }
+            by_root[root(i)] = cluster
+            table.insert(clusters, cluster)
+        end
+        table.insert(cluster.hulls, hull)
+        cluster.hull_ids[hull.ID] = true
+    end
+    for entity in each(MapEntityStatic.MapEntityList) do
+        if not view.owned[entity.ID] and not entity.Removed and is_on_sub(entity, sub) and not is_hull(entity) then
+            for _, cluster in ipairs(clusters) do
+                local list
+                if is_item(entity) then
+                    if is_fixture(entity) then
+                        if is_within(entity, cluster.hulls, FIXTURE_MARGIN) then list = cluster.fixtures end
+                    elseif entity.ParentInventory == nil and attached_holdable(entity) ~= nil then
+                        if is_within(entity, cluster.hulls, FIXTURE_MARGIN) then list = cluster.loose end
+                    elseif entity.ParentInventory == nil then
+                        local x, y = centre(entity)
+                        for _, hull in ipairs(cluster.hulls) do
+                            if contains(hull, x, y, true) then list = cluster.loose end
+                        end
+                    end
+                elseif is_within(entity, cluster.hulls, FIXTURE_MARGIN) then
+                    if is_structure(entity) then
+                        list = cluster.structures
+                    elseif is_waypoint(entity) then
+                        list = cluster.waypoints
+                    elseif is_gap(entity) then
+                        list = cluster.gaps
+                    end
+                end
+                if list ~= nil then
+                    table.insert(list, entity)
+                    break
+                end
+            end
+        end
+    end
+    return clusters
+end
+
+-- True when the cluster is the size of a side hallway: at most MAX_SIDE_HULLS hulls and MAX_SIDE_ENTITIES entities,
+-- its hull run at most MAX_HULL_DISTANCE + 64 px long along the passage and MAX_SIDE_WIDTH px wide across it. The
+-- passage runs along the first end doorway's axis; with no end doorway, along the run's longer side. Anything
+-- bigger (a module whose file is missing still loads its entities, unowned) is never removed.
+local MAX_SIDE_HULLS = 3
+local MAX_SIDE_ENTITIES = 40
+local MAX_SIDE_WIDTH = 400
+local function is_hallway_shaped(cluster, ends)
+    if #cluster.hulls > MAX_SIDE_HULLS then return false end
+    local n = 0
+    for _, key in ipairs({ "hulls", "fixtures", "structures", "waypoints", "gaps", "loose" }) do
+        n = n + #cluster[key]
+    end
+    if n > MAX_SIDE_ENTITIES then return false end
+    local rl, rb, rr, rt
+    for _, hull in ipairs(cluster.hulls) do
+        local l, b, r, t = edges(hull)
+        rl, rb = math.min(rl or l, l), math.min(rb or b, b)
+        rr, rt = math.max(rr or r, r), math.max(rt or t, t)
+    end
+    local along_x
+    if ends[1] ~= nil then
+        along_x = ends[1].gap.IsHorizontal
+    else
+        along_x = rr - rl >= rt - rb
+    end
+    local length, width = rr - rl, rt - rb
+    if not along_x then length, width = width, length end
+    return length <= MAX_HULL_DISTANCE + 64 and width <= MAX_SIDE_WIDTH
+end
+
+-- The module whose own hulls' bounds wholly contain one of the cluster's hulls, or nil.
+local function enclosing_module(view, cluster)
+    for module in each(view.modules) do
+        local ml, mb, mr, mt
+        for entity in each(module.Entities) do
+            if is_hull(entity) then
+                local l, b, r, t = edges(entity)
+                if ml == nil then
+                    ml, mb, mr, mt = l, b, r, t
+                else
+                    ml, mb, mr, mt = math.min(ml, l), math.min(mb, b), math.max(mr, r), math.max(mt, t)
+                end
+            end
+        end
+        if ml ~= nil then
+            for _, hull in ipairs(cluster.hulls) do
+                local l, b, r, t = edges(hull)
+                if l >= ml and r <= mr and b >= mb and t <= mt then return module, hull end
+            end
+        end
+    end
+    return nil
+end
+
+-- The module doorways whose 1 px probe (or link) reaches one of the cluster's hulls: { gap, module }.
+local function cluster_ends(view, cluster)
+    local ends = {}
+    for module in each(view.modules) do
+        for entity in each(module.Entities) do
+            if is_gap(entity) then
+                local reaches = false
+                for id in pairs(side_hulls_at(view, entity)) do
+                    if cluster.hull_ids[id] then reaches = true end
+                end
+                if reaches then table.insert(ends, { gap = entity, module = module }) end
+            end
+        end
+    end
+    return ends
+end
+
+-- Why the cluster no longer fits the accepted pair it joins, or nil: one of its hulls overlaps a module's own hull
+-- by more than MAX_HULL_OVERLAP px (the module moved closer), an end of its hull run is more than MAX_HULL_GAP px
+-- short of the doorway's module hull (the module moved away), or the centre of its hull run across the passage is
+-- more than MAX_HALLWAY_SHIFT px from the centre between the two doorways (the pair was snapped or shifted).
+local MAX_HULL_OVERLAP = 2
+local MAX_HULL_GAP = 2
+local MAX_HALLWAY_SHIFT = 1
+local function misfit_reason(view, cluster, pair)
+    local rl, rb, rr, rt
+    for _, hull in ipairs(cluster.hulls) do
+        local l, b, r, t = edges(hull)
+        for module in each(view.modules) do
+            for entity in each(module.Entities) do
+                if is_hull(entity) then
+                    local ml, mb, mr, mt = edges(entity)
+                    local overlap = math.min(math.min(r, mr) - math.max(l, ml), math.min(t, mt) - math.max(b, mb))
+                    if overlap > MAX_HULL_OVERLAP then
+                        return string.format("overlaps %s by %.0f px", module_name(module), overlap)
+                    end
+                end
+            end
+        end
+        if rl == nil then
+            rl, rb, rr, rt = l, b, r, t
+        else
+            rl, rb, rr, rt = math.min(rl, l), math.min(rb, b), math.max(rr, r), math.max(rt, t)
+        end
+    end
+    local _, _, a_right, a_top = edges(pair.a.hull)
+    local b_left, b_bottom = edges(pair.b.hull)
+    local ax, ay = centre(pair.a.gap)
+    local bx, by = centre(pair.b.gap)
+    local shift, gap_a, gap_b
+    if pair.horizontal then
+        shift = math.abs((rb + rt) / 2 - (ay + by) / 2)
+        gap_a, gap_b = rl - a_right, b_left - rr
+    else
+        shift = math.abs((rl + rr) / 2 - (ax + bx) / 2)
+        gap_a, gap_b = rb - a_top, b_bottom - rt
+    end
+    for _, side in ipairs({ { gap_a, pair.a.module }, { gap_b, pair.b.module } }) do
+        if side[1] > MAX_HULL_GAP then
+            return string.format("%.0f px away from %s", side[1], module_name(side[2]))
+        end
+    end
+    if shift > MAX_HALLWAY_SHIFT then
+        return string.format("off the doorways' centre by %.1f px", shift)
+    end
+    return nil
+end
+
+-- nil when an accepted pair has both doorways among the cluster's ends and the cluster fits it (the hallway is
+-- valid); otherwise why it is stale, and the names of the modules at its ends ("nothing" for a missing end).
+local function stale_reason(view, cluster, ends, accepted, near)
+    local at = {}
+    for _, doorway in ipairs(ends) do at[doorway.gap.ID] = true end
+    for _, pair in ipairs(accepted) do
+        if at[pair.a.gap.ID] and at[pair.b.gap.ID] then
+            local misfit = misfit_reason(view, cluster, pair)
+            if misfit == nil then return nil end
+            return misfit, module_name(pair.a.module), module_name(pair.b.module)
+        end
+    end
+    local names, seen = {}, {}
+    for _, doorway in ipairs(ends) do
+        if not seen[doorway.module.Index] then
+            seen[doorway.module.Index] = true
+            table.insert(names, module_name(doorway.module))
+        end
+    end
+    local first, second = names[1] or "nothing", names[2] or "nothing"
+    if #names == 0 then return "no doorway at either end", first, second end
+    if #names == 1 then return "no doorway at the other end", first, second end
+    for _, pair in ipairs(near) do
+        if at[pair.a.gap.ID] and at[pair.b.gap.ID] then return pair.reason, first, second end
+    end
+    return "its doorways no longer pass the pair rules", first, second
+end
+
+-- The hull a loose item moves to: the own module hull of the end doorway nearest the item; with no end doorway,
+-- the nearest module hull.
+local function loose_item_target(view, ends, item)
+    local x, y = centre(item)
+    local best, best_d
+    local function consider(hull, px, py)
+        local d = (px - x) ^ 2 + (py - y) ^ 2
+        if best_d == nil or d < best_d then best, best_d = hull, d end
+    end
+    for _, doorway in ipairs(ends) do
+        local hull = own_hull(doorway.module, doorway.gap)
+        if hull ~= nil then consider(hull, centre(doorway.gap)) end
+    end
+    if best ~= nil then return best end
+    for module in each(view.modules) do
+        for entity in each(module.Entities) do
+            if is_hull(entity) then consider(entity, centre(entity)) end
+        end
+    end
+    return best
+end
+
+local function inset(lo, hi, value)
+    if hi - lo < 2 * LOOSE_INSET then return (lo + hi) / 2 end
+    return math.max(lo + LOOSE_INSET, math.min(hi - LOOSE_INSET, value))
+end
+
+-- Move an item so its centre lies inside the hull, as near as it can stay to where it was.
+local function move_into(item, hull)
+    local x, y = centre(item)
+    local l, b, r, t = edges(hull)
+    local dx = math.floor(inset(l, r, x) - x + 0.5)
+    local dy = math.floor(inset(b, t, y) - y + 0.5)
+    item:Move(Vector2.__new(dx, dy))
+    item:FindHull() -- Item.Move skips it while the outpost is loading
+    local now = item.CurrentHull
+    if now == nil or now.ID ~= hull.ID then
+        log("  loose item " .. tostring(item.ID) .. " is not in hull " .. tostring(hull.ID) .. " after the move")
+    end
+end
+
+-- Move the loose items into module hulls first (detaching attached ones from the wall), then remove fixtures,
+-- structures, waypoints, gaps and hulls.
+-- An error stops the removal there; whatever is left stays. A fixture that holds items stops it before anything
+-- changes: removing a container drops its items where it was, outside any hull once the hallway is gone.
+local function remove_cluster(view, cluster, ends)
+    for _, fixture in ipairs(cluster.fixtures) do
+        if fixture.ContainedItems ~= nil and count(fixture.ContainedItems) > 0 then
+            error("fixture " .. tostring(fixture.ID) .. " holds items", 0)
+        end
+    end
+    for _, item in ipairs(cluster.loose) do
+        local hull = loose_item_target(view, ends, item)
+        if hull == nil then error("no module hull to move loose item " .. tostring(item.ID) .. " into", 0) end
+        local holdable = attached_holdable(item)
+        if holdable ~= nil then holdable:DeattachFromWall() end
+        move_into(item, hull)
+        log("  moved loose item " .. tostring(item.ID) .. " into hull " .. tostring(hull.ID))
+    end
+    for _, list in ipairs({ cluster.fixtures, cluster.structures, cluster.waypoints, cluster.gaps, cluster.hulls }) do
+        for _, entity in ipairs(list) do
+            if not entity.Removed then entity:Remove() end
+        end
+    end
+end
+
+-- On a load with every module's entities: remove each side hallway that no longer joins, or no longer fits, a pair
+-- that passes the rules. Runs in load hook 1, inside the Submarine constructor (so removing a hull re-links
+-- nothing), and again in hook 2 for modules the DLC removed after hook 1 (there Hull.Remove makes the game re-link
+-- the outpost's items and gaps). Hook 2 seals the doorways left behind (finish_on_load). Adds the IDs of the removed
+-- hallways' end doorways to lost and returns how many hallways it removed.
+local function remove_stale_hallways(sub, lost)
+    local view = outpost_view(sub)
+    local accepted, near = find_pairs(view)
+    local removed = 0
+    for _, cluster in ipairs(side_clusters(view, sub)) do
+        local module, inner = enclosing_module(view, cluster)
+        if module ~= nil then
+            log("skipped unowned hull " .. tostring(inner.ID) .. ": inside " .. module_name(module)
+                .. "'s hull bounds, not a side hallway")
+        else
+            local ends = cluster_ends(view, cluster)
+            local reason, first, second
+            if is_hallway_shaped(cluster, ends) then
+                reason, first, second = stale_reason(view, cluster, ends, accepted, near)
+            else
+                log("unowned cluster at hull " .. tostring(cluster.hulls[1].ID)
+                    .. " left alone (not shaped like a side hallway)")
+            end
+            if reason ~= nil then
+                local ok, err = pcall(remove_cluster, view, cluster, ends)
+                if ok then
+                    removed = removed + 1
+                    for _, doorway in ipairs(ends) do table.insert(lost, doorway.gap.ID) end
+                    log(string.format("removed stale side hallway (%s) between %s and %s", reason, first, second))
+                else
+                    log(string.format("STALE REMOVAL FAILED for side hallway hull %s (%s between %s and %s): %s",
+                        tostring(cluster.hulls[1].ID), reason, first, second, tostring(err)))
+                end
+            end
+        end
+    end
+    return removed
+end
+
 -- Hallways built during this load's construction, by outpost ID: { a = gap ID, b = gap ID, horizontal,
 -- entity_ids }. IDs only: userdata is not kept from one hook to the other.
 local built_this_load = {}
+-- End doorway IDs of the side hallways hook 1 removed this load, by outpost ID (set only when it removed one).
+local stale_removed_this_load = {}
 
 -- The player outpost whose Submarine constructor is running: still loading, no physics body yet. While its body
 -- is missing its Position is zero, so world and local coordinates agree (Submarine.Position).
@@ -896,13 +1251,23 @@ local function loaded_module_count(sub)
     return n
 end
 
--- Load hook 1, after PlacedModule.InitializeLoadedModules inside the constructor: build the new hallways.
+-- Load hook 1, after PlacedModule.InitializeLoadedModules inside the constructor: remove stale side hallways, then
+-- build the new hallways.
 local function build_on_load()
     -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
     if Game.IsMultiplayer then return end
     local sub = outpost_under_construction()
-    if sub ~= nil then built_this_load[sub.ID] = nil end -- never let a stale record reach hook 2
+    if sub ~= nil then -- never let a stale record reach hook 2
+        built_this_load[sub.ID] = nil
+        stale_removed_this_load[sub.ID] = nil
+    end
     if sub == nil or loaded_module_count(sub) < 2 then return end
+    -- With a module not loaded, every side hallway at it would look stale.
+    local lost, removed = {}, 0
+    if loaded_module_count(sub) == count(sub.OutpostModules) then
+        guarded("stale side hallway check", function() removed = remove_stale_hallways(sub, lost) end)
+    end
+    if removed > 0 or #lost > 0 then stale_removed_this_load[sub.ID] = lost end
     local found = find_pairs(outpost_view(sub))
     log(#found .. " candidate pair(s) in " .. tostring(sub.Info.DisplayName))
     local built = {}
@@ -923,17 +1288,64 @@ local function entities_by_id(ids)
     return list
 end
 
+-- Close each listed doorway that is not in a pair with a side hallway now: shut its door (the lock pass makes a
+-- door stuck but leaves an open one open), or for a doorless one enable again the walls that plug it (the lock
+-- pass only disables the gap; set_in_use disabled those walls).
+local function close_lost_doors(sub, lost)
+    local view = outpost_view(sub)
+    local kept, owner = {}, {}
+    for _, pair in ipairs(find_pairs(view)) do
+        if pair.hallway ~= nil then kept[pair.a.gap.ID], kept[pair.b.gap.ID] = true, true end
+    end
+    for module in each(view.modules) do
+        for entity in each(module.Entities) do owner[entity.ID] = module end
+    end
+    for _, gap in ipairs(entities_by_id(lost)) do
+        if is_gap(gap) and not kept[gap.ID] then
+            local door = gap.ConnectedDoor
+            if door ~= nil and door.IsOpen then
+                guarded("close door at gap " .. tostring(gap.ID), function() door.IsOpen = false end)
+            elseif door == nil and owner[gap.ID] ~= nil then
+                guarded("plug walls at gap " .. tostring(gap.ID), function()
+                    for _, wall in ipairs(overlapping_walls(owner[gap.ID], gap)) do wall:SetDisabled(false) end
+                end)
+            end
+        end
+    end
+end
+
 -- Load hook 2, before SetDevicesPlayerTeamInteractable once the outpost is in place: finish the hallways built in
 -- hook 1 (map-load setup; the constructor ran it only on the DLC's own entity list), reopen every side hallway (the
 -- DLC's lock pass may have sealed it), relink oxygen and align ladders for the new ones, and log near misses.
+-- First it runs the stale check again (it only removes, never builds): the DLC applies queued module removals after
+-- hook 1. After a stale removal in either hook it closes the door of each doorway left without a side hallway, then
+-- runs the vanilla lock pass itself: the DLC runs it only on loads where the outpost changed, and a doorway left
+-- without a partner must be sealed either way. It seals every doorway not in a parent link; the reopen below puts
+-- each valid side pair back in use.
 local function finish_on_load(sub)
     if Game.IsMultiplayer then return end
     if not is_player_outpost(sub) or count(sub.OutpostModules) < 2 then return end
     local built = built_this_load[sub.ID] or {}
+    local lost = stale_removed_this_load[sub.ID]
     built_this_load[sub.ID] = nil
+    stale_removed_this_load[sub.ID] = nil
+    local lost_here, removed = {}, 0
+    if loaded_module_count(sub) == count(sub.OutpostModules) then
+        guarded("stale side hallway check", function() removed = remove_stale_hallways(sub, lost_here) end)
+    end
+    if removed > 0 or #lost_here > 0 then
+        lost = lost or {}
+        for _, id in ipairs(lost_here) do table.insert(lost, id) end
+    end
     for _, record in ipairs(built) do
         guarded("MapEntity.MapLoaded", function()
             MapEntityStatic.MapLoaded(entities_by_id(record.entity_ids), false)
+        end)
+    end
+    if lost ~= nil then
+        close_lost_doors(sub, lost)
+        guarded("OutpostGenerator.LockUnusedDoors", function()
+            OutpostGenerator.LockUnusedDoors(sub.OutpostModules, true)
         end)
     end
     local found, near = find_pairs(outpost_view(sub))
@@ -1014,6 +1426,8 @@ if OMC_TEST then
         restore = restore,
         set_in_use = set_in_use,
         with_real_lists = with_real_lists,
+        side_clusters = side_clusters,
+        remove_stale_hallways = remove_stale_hallways,
     }
 end
 
@@ -1022,7 +1436,8 @@ for _, name in ipairs({ "Barotrauma.PlacedModule", "Barotrauma.OutpostGenerator"
     "Barotrauma.Hull", "Barotrauma.WayPoint", "Barotrauma.Items.Components.Door",
     "Barotrauma.Items.Components.ConnectionPanel", "Barotrauma.OutpostGenerationParams",
     "Barotrauma.Items.Components.DockingPort", "Barotrauma.Items.Components.Ladder",
-    "Barotrauma.Items.Components.Connection", "Barotrauma.Items.Components.Wire" }) do
+    "Barotrauma.Items.Components.Connection", "Barotrauma.Items.Components.Wire",
+    "Barotrauma.Items.Components.Pickable", "Barotrauma.Items.Components.Holdable" }) do
     local ok, err = pcall(LuaUserData.RegisterType, name)
     if not ok then log("could not register " .. name .. ": " .. tostring(err)) end
 end

@@ -238,8 +238,9 @@ namespace OutpostMultiConnect
             var view = ReadView(ui, outpost);
             var (accepted, near) = PairRules.FindPairs(view);
             var green = new HashSet<int>();
-            // An orphan pair (a side hallway at one end only) stays sealed on load, so it is not green.
-            foreach (Pair pair in accepted.Where(p => p.OrphanGap == null))
+            // An orphan pair (a side hallway at one end only) is green too: the Lua removes the orphan hallway on the
+            // next load and builds the pair a new one.
+            foreach (Pair pair in accepted)
             {
                 green.Add(pair.A.Gap.Id);
                 green.Add(pair.B.Gap.Id);
@@ -279,14 +280,17 @@ namespace OutpostMultiConnect
             element.DisabledColor = colour;
         }
 
-        // A green outline over each doorway that opens onto a side hallway (the game draws no square there, since
-        // the doorway is open and not a parent link). Children of the module's square, placed the way the game
-        // places its own doorway squares; never added to miniMapGapElements, which the game reads as placement
-        // targets. A doorway that already has a game square is left to it.
+        // A green hatched box over each doorway that opens onto a side hallway (the game draws no square there, since
+        // the doorway is open and not a parent link): a button in the "ScanLines" style, as the game draws its
+        // parent-link doorway squares, disabled so it takes no clicks but still shows its tooltip. Children of the
+        // module's square, placed the way the game places its own doorway squares; never added to
+        // miniMapGapElements, which the game reads as placement targets. A doorway that already has a game square is
+        // left to it.
         static void AddSideLinkMarkers(object ui, PairRules.View view, Dictionary<PlacedModule, GUIComponent> moduleElements,
             HashSet<int> marked)
         {
             var container = uiContainer?.GetValue(ui) as GUIComponent;
+            Color green = GUIStyle.Green;
             var gapsById = view.Modules.SelectMany(m => m.Entities).Where(e => e.Kind == EntKind.Gap)
                 .GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
             foreach (var entry in moduleElements)
@@ -308,13 +312,16 @@ namespace OutpostMultiConnect
                     {
                         RelativeOffset = new Vector2((float)offsetX, (float)offsetY),
                     };
-                    new GUIFrame(transform, null, Color.Transparent)
+                    new GUIButton(transform, Alignment.Center, "ScanLines", green)
                     {
-                        OutlineColor = GUIStyle.Green,
-                        OutlineThickness = 2f,
                         ToolTip = "side hallway",
                         UserData = "omc-side-link",
                         ClampMouseRectToGUIComponent = container,
+                        // Disabled, it draws DisabledColor and ignores clicks; hover still shows the tooltip.
+                        Enabled = false,
+                        DisabledColor = green,
+                        OutlineColor = green,
+                        OutlineThickness = 2f,
                     };
                 }
             }

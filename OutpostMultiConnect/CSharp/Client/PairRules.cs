@@ -419,18 +419,20 @@ namespace OutpostMultiConnect
         }
 
         // Builder only. The snap for a module released after a drag: among pairs between a doorway on a moving
-        // module and one on a non-moving module that are accepted, or a near miss for the offset alone, with no
-        // side hallway at either doorway, the one with the smallest offset along the drag axis, above SNAP_MIN and
-        // at most SNAP_RANGE. Dx/Dy move the moving modules so that offset becomes 0. Null with whyNot when there
-        // is none, when it would move the modules down (the builder's own checks below a module are not re-run),
-        // or when it would leave fewer accepted pairs than before (it breaks an aligned pair).
+        // module and one on a non-moving module that are accepted, or a near miss for the offset alone, the one
+        // with the smallest offset along the drag axis, above SNAP_MIN and at most SNAP_RANGE. A pair that already
+        // has a side hallway, or an orphan hallway at one doorway, may snap: the Lua checks every side hallway again
+        // on the next load and rebuilds it if it no longer fits. Dx/Dy move the moving modules so that offset
+        // becomes 0. Null with whyNot when there is none, when it would move the modules down (the builder's own
+        // checks below a module are not re-run), or when it would leave fewer accepted pairs than before (it breaks
+        // an aligned pair).
         public static Snap FindSnap(View view, ISet<int> movingModules, bool dragAlongX, out string whyNot)
         {
             var (accepted, near) = FindPairs(view);
             Snap best = null;
             foreach (var pair in accepted.Concat(near.Where(p => p.OffsetOnly)))
             {
-                if (pair.Hallway != null || pair.OrphanGap != null || pair.Spacing > MAX_GAP_SPACING) continue;
+                if (pair.Spacing > MAX_GAP_SPACING) continue;
                 bool aMoves = movingModules.Contains(pair.A.Module.Index);
                 bool bMoves = movingModules.Contains(pair.B.Module.Index);
                 if (aMoves == bMoves) continue;
@@ -523,7 +525,8 @@ namespace OutpostMultiConnect
         }
 
         public static string SnapMessage(string movedModule, Snap snap) =>
-            $"snapped {movedModule} {F0(snap.Amount)} px {snap.Direction} to line up with {snap.Other.Name}";
+            $"snapped {movedModule} {F0(snap.Amount)} px {snap.Direction} to line up with {snap.Other.Name}"
+            + (snap.Pair?.Hallway != null ? " (its side hallway is rebuilt when the outpost next loads)" : "");
 
         // The parent-link hallway length the builder clamps to [0, MAX_HALLWAY_LENGTH], from the module's
         // ThisGapPosition (OutpostModuleInfo.GapPosition: Right 1, Left 2, Top 4, Bottom 8) and the two doorway

@@ -12,9 +12,10 @@ calls while loading a player outpost, and builds the hallway with the public `Ou
 
 - after `PlacedModule.InitializeLoadedModules`, which runs while the outpost is still being put together at the
   map origin. New hallways are built here: the game's hallway code places a piece correctly only there, as it
-  does for the DLC's own hallways.
-- before `OutpostGenerator.SetDevicesPlayerTeamInteractable`, once the outpost is in place. This finishes the new
-  hallways, reopens every side hallway the game sealed again, and logs near misses.
+  does for the DLC's own hallways. Side hallways whose modules moved or were removed are removed here first.
+- before `OutpostGenerator.SetDevicesPlayerTeamInteractable`, once the outpost is in place. This removes the side hallways
+  of modules the game removed after the first hook, finishes the new hallways, reopens every side hallway the game
+  sealed again, and logs near misses.
 
 ## Which doorways connect
 
@@ -50,6 +51,37 @@ The mod then removes everything the attempt added, puts both doorways back exact
 state: <reason>`). If even that fails it logs `RESTORE FAILED` with both doorway IDs. A failed pair
 does not use one of the two slots, so later pairs still connect.
 
+## When a module moves or is removed
+
+Moving or removing a side-linked module moves or removes its side hallway the next time the outpost loads. On
+each load the mod checks every side hallway (rooms and fixtures no module owns). A hallway stays when the doorways
+at both of its ends still form a pair that passes the connect rules above, and it still fits that pair: it overlaps
+no module's room by more than 2 px, neither end stops more than 2 px short of its module's room, and its centre
+across the passage is within 1 px of the centre between the two doorways. Otherwise the mod removes it and logs
+`removed stale side hallway (<reason>) between <module> and <module or "nothing">`, for example
+`(no doorway at the other end) between FarmingModule_01 and nothing` after the Crew module was removed, or
+`(offset 20 px: move MedicalModule_02 20 px left) between AdminModule_02L and MedicalModule_02`. A pair that
+still connects then gets a new hallway where it is now, as any new pair does, so a pair snapped from 3 px to 0 px
+gets a lined-up hallway unless the old one is already within 1 px. The game removes a module only after the
+mod's first check, so the mod checks again once the outpost is in place: a removed module's hallway goes in the
+same load (that second check only removes). A doorway left without a partner is closed and sealed: on a load that
+removed a hallway the mod closes its door and runs the game's own lock pass (`OutpostGenerator.LockUnusedDoors`)
+before it reopens the side hallways that stay, since the game runs that pass only when the outpost changed.
+
+Items a player can move in a removed hallway (anything that can be picked up, including things a player attached
+to its walls, which are detached first) are moved into the neighbouring module, so nothing is lost; items inside
+containers stay in their container. The hallway's own fixtures (lights, vents, walls, doors: items that cannot be
+picked up) are removed with it. A doorway with no door that lost its partner gets back the wall pieces that plug
+it. If a removal fails part way, the mod logs
+`STALE REMOVAL FAILED for side hallway hull <ID>` and leaves the rest of that hallway in place. A hallway fixture
+that holds items (a stocked cabinet or bracket) stops the removal before anything changes, so those items are not
+dropped where the hallway was. A room no module
+owns that lies wholly inside a module is not a side hallway: it is left alone and logged as `skipped`. Only a
+cluster the size of a hallway is ever removed (at most 3 rooms and 40 entities, at most 664 px long and 400 px
+wide); anything bigger, such as a module whose mod is no longer enabled, is left alone and logged as
+`unowned cluster at hull <ID> left alone (not shaped like a side hallway)`. The check
+runs only when every module loaded, so a load that brings in the entrance alone removes nothing.
+
 Dev tool: `python -I tools/outpost_pairs.py <campaign>.save` lists candidate pairs and near misses in a save, read
 only. It cannot see doors' "between modules" setting, module flags or docking ports, so it may list a pair the
 mod skips.
@@ -78,16 +110,18 @@ dragged module ends up (the snap below).
 - **Snap on release.** When you let go of a dragged module, a side doorway on it that faces a doorway on
   another module, and is up to 24 px off along the drag direction, lines up at 0 px, as a parent link does.
   The console logs `snapped <module> N px <direction> to line up with <other module>`, or why it did not snap.
-  A drag moves a module only along its attach axis, so an offset across that axis cannot be snapped. Parent-link
-  doorways, doorways that already have a side hallway, doorways a queued module will attach to and newly placed
-  (pending) modules are never snapped. The snap keeps the module's hallway within the builder's 0 to 2500 px, and
+  A drag moves a module only along its attach axis, so an offset across that axis cannot be snapped. A pair that
+  already has a side hallway snaps too, and the log adds `(its side hallway is rebuilt when the outpost next
+  loads)`: the hallway is checked on the next load as above. A doorway whose side hallway reaches it alone snaps
+  too; that hallway is removed on the next load. Parent-link doorways, doorways a queued module will attach to
+  and newly placed (pending) modules are never snapped. The snap keeps the module's hallway within the builder's 0 to 2500 px, and
   is cancelled if it would overlap another module, move the module down, or break more connecting pairs than it
   makes.
 - **Doorway colours.** A doorway square (other than one a queued module will attach to) turns green when its pair passes the connect rules above (the prototype
   still builds at most two new hallways per load), and red for a near miss, with the reason as its tooltip
   (`near miss: offset 17 px: move MedicalModule_02 17 px left`).
-- **Side hallways.** A doorway that already opens onto a side hallway gets a green outline with the tooltip
-  `side hallway`.
+- **Side hallways.** A doorway that already opens onto a side hallway gets a green hatched box, like the game's
+  own doorway squares, with the tooltip `side hallway`.
 
 The rules are the Lua rules, ported to `PairRules.cs`; the two must change together. The C# part finds the
 DLC's builder screen by name. If a DLC update renames something, it logs one `not found in Home & Harbor: <name>`

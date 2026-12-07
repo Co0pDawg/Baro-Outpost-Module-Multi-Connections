@@ -360,10 +360,33 @@ static class Program
             Eq("snap accepted pair: dy", snap?.Dy, 3.0);
             Eq("snap accepted pair: direction", snap?.Direction, "up");
         }
-        { // A doorway already side-linked (its hallway is there) is never snapped.
+        { // A connected pair (its side hallway is there) 3 px off snaps to 0; the hallway is checked on the next load.
             FarmingCrew();
             Hull(9004, 368, 830, 528, 1020);
-            Check("snap side-linked doorway: none", SnapOf(false, 5) == null);
+            var snap = SnapOf(false, 5);
+            Eq("snap connected pair: dy", snap?.Dy, 3.0);
+            Check("snap connected pair: has its hallway", snap?.Pair.Hallway?.Contains(9004) == true);
+            Eq("snap connected pair: message", snap == null ? null : PairRules.SnapMessage("CrewModule_02", snap),
+                "snapped CrewModule_02 3 px up to line up with FarmingModule_01 "
+                + "(its side hallway is rebuilt when the outpost next loads)");
+        }
+        { // Cooper's current save: Admin/Medical connected through hallway 5955, 3 px off; Medical dragged along x.
+            NewWorld();
+            Module(3, "AdminModule_02L", new[] { Hull(3687, -116, -781, 316, -541), Gap(3542, 76, -574, 204, -525, false) });
+            Module(4, "MedicalModule_02", new[] { Hull(3934, -1041, -508, 303, -220), Gap(3836, 79, -530, 207, -471, false) });
+            Hull(5955, 45, -541, 237, -508);
+            var snap = SnapOf(true, 4);
+            Eq("snap save admin/medical: dx", snap?.Dx, -3.0);
+            Eq("snap save admin/medical: message", snap == null ? null : PairRules.SnapMessage("MedicalModule_02", snap),
+                "snapped MedicalModule_02 3 px left to line up with AdminModule_02L "
+                + "(its side hallway is rebuilt when the outpost next loads)");
+        }
+        { // An orphan pair (a side hallway at one doorway only) snaps too; the Lua removes the orphan on the next load.
+            FarmingCrew();
+            Hull(9008, 368, 830, 440, 1020);
+            var snap = SnapOf(false, 5);
+            Eq("snap orphan pair: dy", snap?.Dy, 3.0);
+            Eq("snap orphan pair: is the orphan", snap?.Pair.OrphanGap, 4452);
         }
         { // Both doorways on moving modules: nothing to line up against.
             AdminMedical();
