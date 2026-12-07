@@ -71,7 +71,7 @@ end
 local function new_world()
     world = {
         entities = List.new(), doors = List.new(), docks = List.new(), next_id = 20000, logs = {},
-        calls = { map_loaded = {}, oxygen = {}, ladders = {}, generate = 0 },
+        calls = { map_loaded = {}, oxygen = {}, ladders = {}, lock = {}, generate = 0 },
         registered = {}, unregistered = {}, offset = { x = 0, y = 0 },
     }
     world.sub = { ID = SUB_ID }
@@ -79,6 +79,8 @@ local function new_world()
 end
 
 local function remove_entity(entity)
+    -- Hull.Remove re-links every gap unless the outpost is loading: count removals made outside a load.
+    if not (world.sub and world.sub.Loading) then world.removed_unloaded = (world.removed_unloaded or 0) + 1 end
     entity.Removed = true
     world.entities:Remove(entity)
     for _, linked in ipairs(entity.linkedTo) do linked.linkedTo:Remove(entity) end
@@ -177,6 +179,9 @@ local function structure(l, b, r, t, remove_if_in_use, fields)
 end
 
 -- Item.SetDisabled stand-in: the item's components, wires and contained items follow it (Item.cs).
+-- GetComponentString returns components[name]; the real Item.GetComponent also matches a component's base types
+-- (Holdable, Wearable and Door are Pickables), so an item that has one lists Pickable as well.
+-- Move shifts the rect; FindHull sets CurrentHull to the hull holding the item's centre, as Hull.FindHull does.
 local function item(fields)
     fields = fields or {}
     fields.components = fields.components or {}
@@ -185,6 +190,21 @@ local function item(fields)
     fields.RemoveIfLinkedOutpostDoorInUse = fields.RemoveIfLinkedOutpostDoorInUse or false
     fields.IsLadder = fields.IsLadder or false
     fields.GetComponentString = function(self, name) return self.components[name] end
+    fields.Move = function(self, amount)
+        self.Rect.X, self.Rect.Y = self.Rect.X + amount.X, self.Rect.Y + amount.Y
+    end
+    fields.FindHull = function(self)
+        local p = self.WorldPosition
+        self.CurrentHull = nil
+        for _, entity in ipairs(world.entities) do
+            local r = entity.WorldRect
+            if entity._type == "Barotrauma.Hull" and not entity.Removed and p.X >= r.X and p.X <= r.X + r.Width
+                and p.Y >= r.Y - r.Height and p.Y <= r.Y then
+                self.CurrentHull = entity
+            end
+        end
+        return self.CurrentHull
+    end
     fields.SetDisabled = function(self, disabled)
         self.IsDisabled = disabled
         if self.door ~= nil then self.door.gap:SetDisabled(disabled) end
@@ -221,6 +241,7 @@ end
 
 local function waypoint(fields)
     fields = fields or {}
+    fields.WorldRect = fields.WorldRect or rect(-3, -3, 3, 3) -- every map entity has a rect
     local entity = new_entity("WayPoint", fields)
     entity.ConnectedDoor = fields.ConnectedGap and fields.ConnectedGap.ConnectedDoor or nil
     entity.ConnectTo = function(self, other) link(self, other) end
@@ -316,6 +337,30 @@ local statics = {
         AlignLadders = function(modules)
             table.insert(world.calls.ladders, modules)
         end,
+        -- Vanilla LockUnusedDoors, mirrored for the doorways in these tests: every module doorway not in a parent
+        -- link, whose door may be used between modules, is sealed the way a door with no linked structure is
+        -- (stuck, non-interactable, panel locked); a doorless one is disabled (removeUnusedGaps). Not mirrored: the
+        -- in-use branch, docking ports, gaps between two hulls of one module, doors with linked structures, waypoints.
+        LockUnusedDoors = function(modules, remove_unused_gaps)
+            table.insert(world.calls.lock, { modules = modules, remove_unused_gaps = remove_unused_gaps })
+            local used = {}
+            for _, m in ipairs(modules) do
+                if m.ThisGap then used[m.ThisGap.ID] = true end
+                if m.PreviousGap then used[m.PreviousGap.ID] = true end
+            end
+            for _, m in ipairs(modules) do
+                for _, entity in ipairs(m.Entities) do
+                    if entity._type == "Barotrauma.Gap" and not used[entity.ID] then
+                        local door = entity.ConnectedDoor
+                        if door == nil then
+                            if remove_unused_gaps then entity:SetDisabled(true) end
+                        elseif door.UseBetweenOutpostModules then
+                            door.Stuck, door.Item.NonInteractable, door.panel.TemporarilyLocked = 100, true, true
+                        end
+                    end
+                end
+            end
+        end,
     },
     ["Barotrauma.MapEntity"] = setmetatable({
         MapLoaded = function(entities, update_hulls)
@@ -377,13 +422,14 @@ eq("finish hook class", finish_hook and finish_hook.class, "Barotrauma.OutpostGe
 eq("finish hook is a prefix", finish_hook and finish_hook.hook_type, "Before")
 
 -- One outpost load: hook 1 inside the Submarine constructor (still loading, no body, at the origin), then hook 2
--- once the outpost is in place at `offset`.
-local function load_outpost(sub, offset)
+-- once the outpost is in place at `offset`. between() runs after construction, before hook 2 (the lock pass).
+local function load_outpost(sub, offset, between)
     sub.Loading, sub.SubBody = true, nil
     Submarine.Loaded = List.new({ sub })
     world.offset = { x = 0, y = 0 }
     build_hook.fn()
     sub.Loading, sub.SubBody = false, {}
+    if between then between() end
     world.offset = offset or { x = 5000, y = -3000 }
     finish_hook.fn(nil, { outpost = sub })
 end
@@ -868,7 +914,7 @@ do -- Up-down, doorless hatches: the walls that plug them are disabled; ladders 
     w.admin.Entities:Add(kept)
     world.generate = function(child)
         eq("up-down: gap position", child.ThisGapPosition, "Top")
-        return List.new({ hull({ 9400, -60, -157, 100, -124 }) })
+        return List.new({ hull({ 9400, -50, -157, 80, -124 }) }) -- centred on the doorways, as vanilla places it
     end
     load_outpost(w.sub)
     has("up-down: built", logs_text(), "hallway built (1 entities)")
@@ -1010,6 +1056,539 @@ do -- omc_pairs lists pairs, near misses and side hallway hulls.
     local text = logs_text()
     has("omc_pairs: hallway present", text, "[hallway present]")
     has("omc_pairs: side hallway hull", text, "side hallway hull 9600")
+end
+
+-- Stale side hallways --------------------------------------------------------------------------------------------
+-- Cooper's current save (21:11), Research outpost, save-file IDs: the two side hallways the mod built, the
+-- doorways and module hulls at their ends, and the hallways' unowned structures, fixtures and waypoint. Save rects
+-- are x, y (top), width, height; save_spec turns one into { ID, left, bottom, right, top }.
+local function save_spec(id, x, y, w, h) return { id, x, y - h, x + w, y } end
+local S_FARMING_HULL = { 4750, -1073, 438, 479, 694 }
+local S_FARMING_GAP = { 4835, 454, 438, 488, 646, true }
+local S_CREW_HULL = { 4302, 640, 404, 1248, 724 }
+local S_CREW_GAP = { 4160, 631, 436, 665, 644, true }
+local S_ADMIN_HULL = { 3687, -116, -781, 316, -541 }
+local S_ADMIN_GAP = { 3542, 76, -574, 204, -525, false }
+local S_MEDICAL_HULL = { 3934, -1041, -508, 303, -220 }
+local S_MEDICAL_GAP = { 3836, 79, -530, 207, -471, false }
+local S_FC_HALL = save_spec(5878, 480, 644, 160, 208)
+local S_AM_HALL = save_spec(5955, 45, -508, 192, 33)
+local S_FC_STRUCTURES = { { 5874, 480, 692, 160, 48 }, { 5875, 480, 436, 160, 48 }, { 5876, 480, 526, 160, 24 },
+    { 5879, 480, 660, 80, 240 }, { 5880, 480, 492, 160, 72 }, { 5881, 480, 451, 160, 64 },
+    { 5882, 480, 674, 160, 64 }, { 5883, 621, 660, 19, 240 }, { 5884, 480, 660, 18, 240 },
+    { 5885, 560, 660, 80, 240 } }
+local S_AM_STRUCTURES = { { 5953, 29, -508, 48, 33 }, { 5954, 205, -508, 48, 33 }, { 5956, 100, -508, 59, 33 },
+    { 5957, 172, -508, 64, 33 }, { 5958, 66, -508, 64, 33 } }
+
+local function rect_of(spec) return rect(spec[2], spec[3], spec[4], spec[5]) end
+
+-- A Pickable item (Holdable by default) at a save rect; attached marks an attached Holdable. Holdable.DeattachFromWall
+-- clears Attached.
+local function pickable(spec, kind, fields)
+    fields = fields or {}
+    fields.ID, fields.WorldRect = spec[1], rect_of(save_spec(table.unpack(spec)))
+    fields.components = { Pickable = {} }
+    fields.components[kind or "Holdable"] = { Attached = fields.attached == true,
+        DeattachFromWall = function(self) self.Attached = false end }
+    return item(fields)
+end
+
+-- The save's Research outpost. opts: crew_dx / crew_dy / medical_dx shift a module; no_crew leaves the Crew module
+-- out (removed in the builder); unloaded adds a module whose entities did not load.
+local function save_outpost(opts)
+    opts = opts or {}
+    new_world()
+    local w = {}
+    w.f_hull, w.f_gap = hull(S_FARMING_HULL), gap(S_FARMING_GAP)
+    w.a_hull, w.a_gap = hull(S_ADMIN_HULL), gap(S_ADMIN_GAP)
+    local mdx = opts.medical_dx or 0
+    w.m_hull, w.m_gap = hull(shift(S_MEDICAL_HULL, mdx, 0)), gap(shift(S_MEDICAL_GAP, mdx, 0))
+    w.farming = module(7, "FarmingModule_01", { w.f_hull, w.f_gap })
+    w.admin = module(3, "AdminModule_02L", { w.a_hull, w.a_gap })
+    w.medical = module(4, "MedicalModule_02", { w.m_hull, w.m_gap })
+    local modules = { w.farming, w.admin, w.medical }
+    if not opts.no_crew then
+        local cdx = opts.crew_dx or 0
+        local cdy = opts.crew_dy or 0
+        w.c_hull, w.c_gap = hull(shift(S_CREW_HULL, cdx, cdy)), gap(shift(S_CREW_GAP, cdx, cdy))
+        w.crew = module(5, "CrewModule_02", { w.c_hull, w.c_gap })
+        table.insert(modules, w.crew)
+    end
+    if opts.unloaded then table.insert(modules, module(0, "DockingModule_03", {})) end
+    -- Within 64 px of hallway 5878 but not part of it: a wall Farming owns, and a structure on another submarine.
+    w.f_wall = structure(440, 430, 478, 700, false)
+    w.farming.Entities:Add(w.f_wall)
+    w.foreign = structure(500, 450, 520, 470, false, { Submarine = { ID = 99 } })
+    w.fc_hall, w.am_hall = hull(S_FC_HALL), hull(S_AM_HALL)
+    w.fc_parts, w.am_parts = {}, {}
+    for _, group in ipairs({ { S_FC_STRUCTURES, w.fc_parts }, { S_AM_STRUCTURES, w.am_parts } }) do
+        for _, s in ipairs(group[1]) do
+            local r = save_spec(table.unpack(s))
+            table.insert(group[2], structure(r[2], r[3], r[4], r[5], false, { ID = s[1] }))
+        end
+    end
+    w.vent = item({ ID = 5873, WorldRect = rect_of(save_spec(5873, 524, 499, 71, 71)), components = { Vent = {} } })
+    w.light = item({ ID = 5877, WorldRect = rect_of(save_spec(5877, 536, 498, 48, 8)),
+        components = { LightComponent = {} } })
+    w.am_light = item({ ID = 5960, WorldRect = rect_of(save_spec(5960, 156, -519, 48, 8)),
+        components = { LightComponent = {} } })
+    w.waypoint = waypoint({ ID = 5886, WorldRect = rect(524, 546, 530, 552) })
+    for _, part in ipairs({ w.vent, w.light, w.waypoint }) do table.insert(w.fc_parts, part) end
+    table.insert(w.am_parts, w.am_light)
+    -- The save's loose unowned items: a duffel bag (Holdable, ItemContainer) holding two oxygen tanks and clothes.
+    w.bag = pickable({ 2662, 579, -996, 82, 45 })
+    w.bag.components.ItemContainer = {}
+    w.bag_contents = { pickable({ 5502, 613, -1002, 12, 33 }, "Holdable", { ParentInventory = {} }),
+        pickable({ 5757, 588, -1002, 62, 33 }, "Wearable", { ParentInventory = {} }),
+        pickable({ 5758, 614, -1003, 11, 32 }, "Holdable", { ParentInventory = {} }) }
+    w.sub = outpost(modules)
+    return w
+end
+
+local function cluster_with(clusters, hull_id)
+    for _, cluster in ipairs(clusters) do
+        if cluster.hull_ids[hull_id] then return cluster end
+    end
+    return nil
+end
+
+local function ids_of(list)
+    local ids = {}
+    for _, entity in ipairs(list or {}) do ids[#ids + 1] = entity.ID end
+    table.sort(ids)
+    return table.concat(ids, ",")
+end
+
+local function all_removed(list)
+    for _, entity in ipairs(list) do
+        if not entity.Removed then return false end
+    end
+    return true
+end
+
+local function none_removed(list)
+    for _, entity in ipairs(list) do
+        if entity.Removed then return false end
+    end
+    return true
+end
+
+-- In sub-local coordinates (the outpost moves away from the origin after construction).
+local function centre_in(entity, spec)
+    local p = entity.Position
+    return p.X >= spec[2] and p.X <= spec[4] and p.Y >= spec[3] and p.Y <= spec[5]
+end
+
+do -- M1: the save's two side hallways are two clusters with their structures, fixtures and waypoint; the loose
+   -- duffel bag and its contents belong to neither.
+    local w = save_outpost()
+    local clusters = api.side_clusters(api.outpost_view(w.sub), w.sub)
+    eq("clusters: two", #clusters, 2)
+    local fc, am = cluster_with(clusters, 5878), cluster_with(clusters, 5955)
+    eq("clusters: 5878 structures", ids_of(fc and fc.structures),
+        "5874,5875,5876,5879,5880,5881,5882,5883,5884,5885")
+    eq("clusters: 5878 fixtures (vent, emergency light)", ids_of(fc and fc.fixtures), "5873,5877")
+    eq("clusters: 5878 waypoint", ids_of(fc and fc.waypoints), "5886")
+    eq("clusters: 5955 structures", ids_of(am and am.structures), "5953,5954,5956,5957,5958")
+    eq("clusters: 5955 fixture (emergency light)", ids_of(am and am.fixtures), "5960")
+    eq("clusters: no loose items in either", ids_of(fc and fc.loose) .. "|" .. ids_of(am and am.loose), "|")
+end
+
+do -- M1: hulls whose rects touch are one cluster; a hull apart from them is another.
+    local w = save_outpost()
+    local above = hull({ 9800, 480, 644, 640, 700 })
+    local apart = hull({ 9801, 480, 720, 640, 800 })
+    local clusters = api.side_clusters(api.outpost_view(w.sub), w.sub)
+    eq("touching hulls: three clusters", #clusters, 3)
+    local fc = cluster_with(clusters, 5878)
+    check("touching hulls: 5878 and 9800 merged", fc and fc.hull_ids[9800] and not fc.hull_ids[9801])
+    check("touching hulls: the apart hull alone", cluster_with(clusters, 9801) ~= fc)
+    check("touching hulls: the stub hulls are distinct", above.ID ~= apart.ID)
+end
+
+-- Items inside hallway 5878: Pickables (a Holdable, a Wearable, a container holding an item, a Holdable a player
+-- attached to the wall) are loose; a door (with its gap) is a fixture.
+local function hallway_items(w)
+    w.held = pickable({ 9901, 500, 470, 20, 20 })
+    w.worn = pickable({ 9902, 540, 470, 20, 20 }, "Wearable")
+    w.door_item = pickable({ 9903, 600, 600, 10, 100 }, "Door")
+    w.door_gap = gap({ 9907, 600, 500, 610, 600, true })
+    w.crate = pickable({ 9904, 560, 470, 30, 20 })
+    w.crate.components.ItemContainer = {}
+    w.crate_content = pickable({ 9905, 565, 465, 10, 10 }, "Holdable", { ParentInventory = {} })
+    w.mounted = pickable({ 9906, 620, 560, 10, 20 }, "Holdable", { attached = true })
+end
+
+do -- M1: the fixture rule on items inside the hallway.
+    local w = save_outpost()
+    hallway_items(w)
+    local fc = cluster_with(api.side_clusters(api.outpost_view(w.sub), w.sub), 5878)
+    eq("item rule: loose items, attached Holdable included", ids_of(fc and fc.loose), "9901,9902,9904,9906")
+    eq("item rule: vent, light and door are fixtures", ids_of(fc and fc.fixtures), "5873,5877,9903")
+    eq("item rule: the door's gap is the hallway's", ids_of(fc and fc.gaps), "9907")
+end
+
+do -- M2: the save as it is: both hallways join accepted pairs, so nothing is removed and nothing is built.
+    local w = save_outpost()
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    check("valid: nothing removed", none_removed(w.fc_parts) and none_removed(w.am_parts)
+        and not w.fc_hall.Removed and not w.am_hall.Removed, text)
+    check("valid: no stale line", not text:find("stale", 1, true), text)
+    eq("valid: no GenerateHallway", world.calls.generate, 0)
+    has("valid: Farming/Crew reopened", text, "FarmingModule_01 (module 7, gap 4835) <-> CrewModule_02 (module 5, "
+        .. "gap 4160): distance 161 px, offset 2 px: reopened (hallway already there)")
+    has("valid: Admin/Medical reopened", text, "AdminModule_02L (module 3, gap 3542) <-> MedicalModule_02 (module 4, "
+        .. "gap 3836): distance 33 px, offset 3 px: reopened (hallway already there)")
+end
+
+do -- M2: Crew moved 50 px right: the hallway reaches only Farming's doorway, so it is removed (while the outpost is
+   -- still loading) and the pair gets a new hallway where it is now. The Admin/Medical hallway stays.
+    local w = save_outpost({ crew_dx = 50 })
+    local f_door = door_in(w.f_gap, { Stuck = 0, NonInteractable = false })
+    f_door.IsOpen = true
+    w.farming.Entities:Add(f_door.Item)
+    world.generate = vanilla_like_hallway(9950, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("moved: logged", text,
+        "removed stale side hallway (no doorway at the other end) between FarmingModule_01 and nothing")
+    check("moved: hallway, structures, fixtures and waypoint removed", w.fc_hall.Removed and all_removed(w.fc_parts))
+    check("moved: other hallway kept", not w.am_hall.Removed and none_removed(w.am_parts))
+    eq("moved: removed only while loading", world.removed_unloaded, nil)
+    eq("moved: rebuilt once", world.calls.generate, 1)
+    has("moved: rebuilt in hook 1", text, "hallway built (1 entities)")
+    local hall
+    for _, entity in ipairs(world.entities) do if entity.ID == 9950 then hall = entity end end
+    eq("moved: new hallway starts at Farming's hull", hall and hall.Rect.X, 479)
+    eq("moved: new hallway ends at Crew's moved hull", hall and hall.Rect.X + hall.Rect.Width, 690)
+    check("moved: both doorways link the new hallway", hall and w.f_gap.linkedTo:Contains(hall)
+        and w.c_gap.linkedTo:Contains(hall))
+    check("moved: bag untouched", not w.bag.Removed and w.bag.Rect.X == 579)
+    check("moved: module-owned doorways, hulls and wall kept", not w.f_gap.Removed and not w.c_gap.Removed
+        and not w.f_hull.Removed and not w.c_hull.Removed and not w.f_wall.Removed)
+    check("moved: other submarine's structure kept", not w.foreign.Removed)
+    eq("moved: rebuilt pair's door left open", f_door.IsOpen, true)
+end
+
+do -- M2: Crew removed in the builder: the hallway is removed with its vent, light and door (with its gap), its loose
+   -- items are moved into Farming's hull (the attached Holdable detached first), and an item in a container is left
+   -- in it. After the lock pass seals Farming's doorway, hook 2 leaves it sealed.
+    local w = save_outpost({ no_crew = true })
+    hallway_items(w)
+    -- Farming's door, owned by its module, open from the last load.
+    local f_door = door_in(w.f_gap, { Stuck = 0, NonInteractable = false })
+    f_door.panel.TemporarilyLocked = false
+    w.farming.Entities:Add(f_door.Item)
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub, nil, function() -- the DLC's lock pass on the changed outpost
+        f_door.Stuck, f_door.Item.NonInteractable, f_door.panel.TemporarilyLocked = 100, true, true
+    end)
+    local text = logs_text()
+    has("removed: logged", text,
+        "removed stale side hallway (no doorway at the other end) between FarmingModule_01 and nothing")
+    check("removed: hallway gone", w.fc_hall.Removed and all_removed(w.fc_parts))
+    check("removed: vent and light removed", w.vent.Removed and w.light.Removed)
+    eq("removed: attached Holdable detached", w.mounted.components.Holdable.Attached, false)
+    check("removed: hallway door and its gap removed", w.door_item.Removed and w.door_gap.Removed)
+    check("removed: module-owned doorway, hull, door and wall kept", not w.f_gap.Removed and not w.f_hull.Removed
+        and not f_door.Item.Removed and not w.f_wall.Removed)
+    check("removed: other submarine's structure kept", not w.foreign.Removed)
+    for _, loose in ipairs({ w.held, w.worn, w.crate, w.mounted }) do
+        local name = "removed: loose item " .. loose.ID
+        check(name .. " kept", not loose.Removed)
+        check(name .. " inside Farming's hull", centre_in(loose, S_FARMING_HULL), loose.Rect.X .. "," .. loose.Rect.Y)
+        eq(name .. " current hull", loose.CurrentHull and loose.CurrentHull.ID, 4750)
+        has(name .. " move logged", text, "moved loose item " .. loose.ID .. " into hull 4750")
+    end
+    check("removed: contained item neither removed nor moved", not w.crate_content.Removed
+        and w.crate_content.Rect.X == 565)
+    check("removed: no item left behind", not text:find("is not in hull", 1, true), text)
+    eq("removed: Farming doorway still stuck", f_door.Stuck, 100)
+    eq("removed: Farming door still non-interactable", f_door.Item.NonInteractable, true)
+    eq("removed: Farming panel still locked", f_door.panel.TemporarilyLocked, true)
+    check("removed: Farming doorway not reopened", not text:find("gap 4835", 1, true), text)
+    eq("removed: removed only while loading", world.removed_unloaded, nil)
+end
+
+do -- M2: Medical moved 17 px right: both doorways still reach the hallway, but the pair is 20 px off: removed with
+   -- the near-miss reason, and not rebuilt.
+    local w = save_outpost({ medical_dx = 17 })
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("misaligned: logged", text, "removed stale side hallway (offset 20 px: move MedicalModule_02 20 px left) "
+        .. "between AdminModule_02L and MedicalModule_02")
+    check("misaligned: hallway gone", w.am_hall.Removed and all_removed(w.am_parts))
+    check("misaligned: Farming/Crew hallway kept", not w.fc_hall.Removed)
+    eq("misaligned: not rebuilt", world.calls.generate, 0)
+end
+
+local function entity_by_id(id)
+    for _, entity in ipairs(world.entities) do if entity.ID == id then return entity end end
+    return nil
+end
+
+do -- G1: Crew moved 50 px closer: both doorways still reach the hallway and the pair passes, but the hallway now
+   -- overlaps Crew's hull: removed and rebuilt between the hulls where they are.
+    local w = save_outpost({ crew_dx = -50 })
+    world.generate = vanilla_like_hallway(9960, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("overlap: logged", text,
+        "removed stale side hallway (overlaps CrewModule_02 by 50 px) between FarmingModule_01 and CrewModule_02")
+    check("overlap: old hallway gone", w.fc_hall.Removed and all_removed(w.fc_parts))
+    local hall = entity_by_id(9960)
+    eq("overlap: rebuilt from Farming's hull", hall and hall.Rect.X, 479)
+    eq("overlap: rebuilt to Crew's moved hull", hall and hall.Rect.X + hall.Rect.Width, 590)
+end
+
+do -- G1: Crew shifted 2 px up (now 0 px off, within the accept rule all along): the hallway's centre is 2 px from
+   -- the doorways' centre: removed and rebuilt lined up. The Admin/Medical hallway, 0.5 px off, stays.
+    local w = save_outpost({ crew_dy = 2 })
+    world.generate = vanilla_like_hallway(9970, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("off centre: logged", text, "removed stale side hallway (off the doorways' centre by 2.0 px) between "
+        .. "FarmingModule_01 and CrewModule_02")
+    check("off centre: old hallway gone", w.fc_hall.Removed)
+    check("off centre: Admin/Medical kept", not w.am_hall.Removed)
+    local hall = entity_by_id(9970)
+    eq("off centre: rebuilt on the doorways' centre", hall and hall.Rect.Y - hall.Rect.Height / 2, 542)
+end
+
+do -- G1 boundary: Medical snapped 3 px left onto Admin's doorway leaves hallway 5955 1 px off centre: kept.
+    local w = save_outpost({ medical_dx = -3 })
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    check("1 px off: kept", not w.am_hall.Removed and not logs_text():find("stale", 1, true), logs_text())
+end
+
+-- Doors in the save's side-link doorways, owned by their modules, open from the last load.
+local function open_door(g, m)
+    local door = door_in(g, { Stuck = 0, NonInteractable = false })
+    door.panel.TemporarilyLocked = false
+    m.Entities:Add(door.Item)
+    return door
+end
+
+do -- G2: a stale removal on a load where the DLC's lock pass does not run: hook 2 runs it, so Farming's orphaned
+   -- doorway ends up sealed, and the valid Admin/Medical pair is reopened after it.
+    local w = save_outpost({ no_crew = true })
+    local f_door, a_door, m_door = open_door(w.f_gap, w.farming), open_door(w.a_gap, w.admin),
+        open_door(w.m_gap, w.medical)
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    eq("lock pass: run once", #world.calls.lock, 1)
+    check("lock pass: on the outpost's modules, removing unused gaps", world.calls.lock[1]
+        and world.calls.lock[1].modules == w.sub.OutpostModules and world.calls.lock[1].remove_unused_gaps == true)
+    eq("lock pass: Farming doorway stuck", f_door.Stuck, 100)
+    eq("lock pass: Farming door non-interactable", f_door.Item.NonInteractable, true)
+    eq("lock pass: Farming panel locked", f_door.panel.TemporarilyLocked, true)
+    has("lock pass: Admin/Medical reopened", text, "gap 3836): distance 33 px, offset 3 px: reopened")
+    check("lock pass: Admin/Medical doors open again", a_door.Stuck == 0 and m_door.Stuck == 0
+        and not a_door.Item.NonInteractable and not m_door.Item.NonInteractable)
+    check("lock pass: no failure", not text:find("LockUnusedDoors failed", 1, true), text)
+end
+
+do -- G2: no stale removal, no lock pass from the mod.
+    local w = save_outpost()
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    eq("no stale removal: no lock pass", #world.calls.lock, 0)
+end
+
+do -- G2: a failing lock pass is logged by name and the reopen still runs.
+    local w = save_outpost({ no_crew = true })
+    local lock = statics["Barotrauma.OutpostGenerator"].LockUnusedDoors
+    statics["Barotrauma.OutpostGenerator"].LockUnusedDoors = function() error("lock broke") end
+    load_outpost(w.sub)
+    statics["Barotrauma.OutpostGenerator"].LockUnusedDoors = lock
+    local text = logs_text()
+    has("lock failure: logged", text, "OutpostGenerator.LockUnusedDoors failed: ")
+    has("lock failure: reopen still runs", text, "reopened (hallway already there)")
+end
+
+do -- S2: Crew moved away along the passage: 2 px short of Crew's hull is kept, 3 px is rebuilt.
+    local w = save_outpost({ crew_dx = 2 })
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    check("2 px away: kept", not w.fc_hall.Removed and not logs_text():find("stale", 1, true), logs_text())
+    w = save_outpost({ crew_dx = 3 })
+    world.generate = vanilla_like_hallway(9980, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    has("3 px away: logged", logs_text(),
+        "removed stale side hallway (3 px away from CrewModule_02) between FarmingModule_01 and CrewModule_02")
+    check("3 px away: old hallway gone", w.fc_hall.Removed)
+    local hall = entity_by_id(9980)
+    eq("3 px away: rebuilt to Crew's hull", hall and hall.Rect.X + hall.Rect.Width, 643)
+end
+
+do -- G1 boundary: Crew moved closer: 2 px of overlap is kept, 3 px is rebuilt.
+    local w = save_outpost({ crew_dx = -2 })
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    check("2 px overlap: kept", not w.fc_hall.Removed and not logs_text():find("stale", 1, true), logs_text())
+    w = save_outpost({ crew_dx = -3 })
+    world.generate = vanilla_like_hallway(9985, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    has("3 px overlap: logged", logs_text(), "removed stale side hallway (overlaps CrewModule_02 by 3 px)")
+    check("3 px overlap: old hallway gone", w.fc_hall.Removed)
+end
+
+do -- S1: Crew removed by the DLC after hook 1 (queued removals are applied then): hook 1 still sees the pair, hook 2
+   -- of the same load removes the hallway, closes and seals Farming's door, and touches nothing else.
+    local w = save_outpost()
+    local f_door = door_in(w.f_gap, { Stuck = 0, NonInteractable = false })
+    f_door.IsOpen, f_door.panel.TemporarilyLocked = true, false
+    w.farming.Entities:Add(f_door.Item)
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub, nil, function() -- the DLC applies the queued removal of Crew
+        w.c_hull:Remove()
+        w.c_gap:Remove()
+        w.sub.OutpostModules = List.new({ w.farming, w.admin, w.medical })
+    end)
+    local text = logs_text()
+    local hook2 = text:find("1 candidate pair(s)", 1, true) or 0
+    local line = text:find("removed stale side hallway (no doorway at the other end) between FarmingModule_01 and "
+        .. "nothing", 1, true)
+    check("same load: removed in hook 2", line ~= nil and line > hook2, text)
+    check("same load: hallway gone", w.fc_hall.Removed and all_removed(w.fc_parts))
+    eq("same load: Farming door closed", f_door.IsOpen, false)
+    eq("same load: Farming door sealed", f_door.Stuck, 100)
+    check("same load: Admin/Medical kept and reopened", not w.am_hall.Removed and none_removed(w.am_parts)
+        and text:find("gap 3836): distance 33 px, offset 3 px: reopened", 1, true) ~= nil)
+    local kept = { w.f_gap, w.f_hull, w.f_wall, f_door.Item, w.a_hull, w.a_gap, w.m_hull, w.m_gap, w.foreign, w.bag }
+    check("same load: nothing of the remaining modules removed", none_removed(kept))
+end
+
+do -- V2: Medical's module file is missing, so the DLC drops the module but its entities load unowned. Its hull
+   -- (the save's 3934) touches hallway 5955: one cluster far bigger than a hallway, left alone and logged.
+    local w = save_outpost()
+    w.sub.OutpostModules = List.new({ w.farming, w.admin, w.crew })
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    has("module-sized: logged", logs_text(), "unowned cluster at hull 3934 left alone (not shaped like a side hallway)")
+    check("module-sized: nothing of it removed", not w.m_hull.Removed and not w.m_gap.Removed
+        and not w.am_hall.Removed and none_removed(w.am_parts))
+    check("module-sized: Farming/Crew hallway kept", not w.fc_hall.Removed)
+end
+
+do -- V2: four touching hulls, or one hull with more than 40 entities, is not a side hallway either.
+    local w = save_outpost()
+    local four = {}
+    for i = 0, 3 do four[#four + 1] = hull({ 9840 + i, 2000 + 50 * i, 2000, 2050 + 50 * i, 2030 }) end
+    local crowded = hull({ 9850, 3000, 2000, 3100, 2100 })
+    for i = 1, 40 do structure(3000 + i, 2010, 3001 + i, 2020, false) end
+    api.remove_stale_hallways(w.sub, {})
+    local text = logs_text()
+    has("four hulls: left alone", text, "unowned cluster at hull 9840 left alone")
+    has("41 entities: left alone", text, "unowned cluster at hull 9850 left alone")
+    check("four hulls and crowded hull kept", none_removed(four) and not crowded.Removed)
+end
+
+do -- A hull that is never saved (a docking hull) is no side hallway.
+    local w = save_outpost()
+    local docking = hull({ 9860, 2000, 2000, 2100, 2100 })
+    docking.ShouldBeSaved = false
+    eq("docking hull: not a cluster", cluster_with(api.side_clusters(api.outpost_view(w.sub), w.sub), 9860), nil)
+end
+
+do -- Loose items go to the hull of the end doorway nearest them: with both ends there (Crew 3 px away), an item by
+   -- Farming's doorway goes to Farming even though Crew's hull centre is nearer, one by Crew's doorway to Crew.
+    local w = save_outpost({ crew_dx = 3 })
+    local west, east = pickable({ 9871, 490, 470, 20, 20 }), pickable({ 9872, 615, 470, 20, 20 })
+    world.generate = vanilla_like_hallway(9990, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    eq("nearest end: west item to Farming", west.CurrentHull and west.CurrentHull.ID, 4750)
+    eq("nearest end: east item to Crew", east.CurrentHull and east.CurrentHull.ID, 4302)
+end
+
+do -- Should-fix 3: a doorless doorway left without a partner gets the walls that plug it back; a valid pair's plug
+   -- walls stay off.
+    local w = save_outpost({ no_crew = true })
+    local f_plug = structure(460, 440, 482, 640, true, { IsDisabled = true })
+    w.farming.Entities:Add(f_plug)
+    local a_plug = structure(100, -560, 180, -530, true, { IsDisabled = true })
+    w.admin.Entities:Add(a_plug)
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    eq("plug walls: Farming's back on", f_plug.IsDisabled, false)
+    eq("plug walls: Admin's (valid pair) still off", a_plug.IsDisabled, true)
+end
+
+do -- Should-fix 4: a stale check that throws is logged by name; the build step and the reopen still run.
+    local w = save_outpost()
+    new_entity("Structure", {}) -- an unowned entity with no rect makes the check throw
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("check throws: logged", text, "stale side hallway check failed: ")
+    has("check throws: build step ran", text, "2 candidate pair(s) in Research")
+    has("check throws: reopen ran", text, "reopened (hallway already there)")
+end
+
+do -- M3: a removal that throws stops there, logs the hull ID, and leaves the rest; the pair is not rebuilt.
+    local w = save_outpost({ crew_dx = 50 })
+    local stuck = w.fc_parts[3]
+    stuck.Remove = function() error("cannot remove") end
+    world.generate = function() error("must not build over a half-removed hallway") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("removal error: logged", text, "STALE REMOVAL FAILED for side hallway hull 5878")
+    has("removal error: reason", text, "cannot remove")
+    check("removal error: not called removed", not text:find("removed stale side hallway", 1, true), text)
+    check("removal error: hull left", not w.fc_hall.Removed)
+    check("removal error: later structures left", not w.fc_parts[4].Removed and not w.fc_parts[10].Removed)
+    eq("removal error: no hallway built", world.calls.generate, 0)
+end
+
+do -- M3: a fixture that holds an item (removing it would drop the item outside any hull) stops the removal before
+   -- anything changes, loose items included.
+    local w = save_outpost({ crew_dx = 50 })
+    local held = pickable({ 9831, 600, 520, 10, 10 }, "Holdable", { ParentInventory = {} })
+    local bracket = item({ ID = 9830, WorldRect = rect(595, 505, 615, 525), components = { ItemContainer = {} },
+        ContainedItems = List.new({ held }) })
+    local loose = pickable({ 9832, 500, 470, 20, 20 })
+    world.generate = function() error("must not build over a kept hallway") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("stocked fixture: logged", text, "STALE REMOVAL FAILED for side hallway hull 5878")
+    has("stocked fixture: names it", text, "fixture 9830 holds items")
+    check("stocked fixture: nothing removed", not w.fc_hall.Removed and none_removed(w.fc_parts)
+        and not bracket.Removed and not held.Removed)
+    check("stocked fixture: loose item not moved", loose.Rect.X == 500)
+end
+
+do -- M3: a cluster whose hull lies wholly inside a module's hull bounds is not a side hallway: skipped and logged.
+    local w = save_outpost()
+    local inner = hull({ 9810, 700, 450, 800, 600 })
+    load_outpost(w.sub)
+    has("inside module: logged", logs_text(),
+        "skipped unowned hull 9810: inside CrewModule_02's hull bounds, not a side hallway")
+    check("inside module: kept", not inner.Removed)
+end
+
+do -- An entrance-only or partial load (a module whose entities did not load) removes nothing, even with Crew moved.
+    local w = save_outpost({ crew_dx = 50, unloaded = true })
+    world.generate = function() return List.new() end
+    load_outpost(w.sub)
+    check("partial load: hallway kept", not w.fc_hall.Removed and none_removed(w.fc_parts))
+    check("partial load: no stale line", not logs_text():find("stale", 1, true))
+end
+
+do -- A hallway at no doorway at all: removed, and a loose item in it goes to the nearest module hull.
+    local w = save_outpost()
+    local lone = hull({ 9820, 2000, 2000, 2160, 2100 })
+    local thing = pickable({ 9821, 2050, 2050, 20, 20 })
+    api.remove_stale_hallways(w.sub)
+    has("no ends: logged", logs_text(),
+        "removed stale side hallway (no doorway at either end) between nothing and nothing")
+    check("no ends: hull removed", lone.Removed)
+    check("no ends: item kept", not thing.Removed)
+    eq("no ends: item in the nearest module hull (Crew)", thing.CurrentHull and thing.CurrentHull.ID, 4302)
 end
 
 real_print(string.format("%d passed, %d failed", passed, failed))
