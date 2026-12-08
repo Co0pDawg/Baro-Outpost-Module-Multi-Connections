@@ -371,6 +371,14 @@ local statics = {
         __index = function(_, key) if key == "DoorList" then return world.doors end end }),
     ["Barotrauma.Items.Components.DockingPort"] = setmetatable({}, {
         __index = function(_, key) if key == "List" then return world.docks end end }),
+    -- Rectangle(x, y, width, height); y is the top edge. Records whether the outpost was loading at each call.
+    ["Microsoft.Xna.Framework.Rectangle"] = {
+        __new = function(x, y, width, height)
+            world.rects_made = world.rects_made or {}
+            table.insert(world.rects_made, { loading = world.sub.Loading == true })
+            return { X = x, Y = y, Width = width, Height = height }
+        end,
+    },
 }
 
 LuaUserData = {
@@ -1589,6 +1597,155 @@ do -- A hallway at no doorway at all: removed, and a loose item in it goes to th
     check("no ends: hull removed", lone.Removed)
     check("no ends: item kept", not thing.Removed)
     eq("no ends: item in the nearest module hull (Crew)", thing.CurrentHull and thing.CurrentHull.ID, 4302)
+end
+
+-- Seams ---------------------------------------------------------------------------------------------------------
+-- Cooper's save of 12-07 02:13 (Research outpost, save-file IDs): side hallway 5905 stops 1 px short of Farming's
+-- hull (480 against 479) and is flush with Crew's; side hallway 7446 is flush with Admin's and Medical's hulls.
+-- opts: crew_dx / medical_dy shift a module; fc_left moves hallway 5905's left edge; no_fc_hall leaves it out.
+local function seam_outpost(opts)
+    opts = opts or {}
+    new_world()
+    local w = {}
+    w.f_hull, w.f_gap = hull({ 4812, -1073, 438, 479, 694 }), gap({ 4897, 454, 438, 488, 646, true })
+    w.c_hull = hull(shift({ 4364, 640, 404, 1248, 724 }, opts.crew_dx or 0, 0))
+    w.c_gap = gap(shift({ 4226, 631, 436, 665, 644, true }, opts.crew_dx or 0, 0))
+    w.a_hull, w.a_gap = hull({ 3753, -113, -781, 319, -541 }), gap({ 3608, 79, -574, 207, -525, false })
+    w.m_hull = hull(shift({ 4000, -1041, -508, 303, -220 }, 0, opts.medical_dy or 0))
+    w.m_gap = gap(shift({ 3902, 79, -530, 207, -471, false }, 0, opts.medical_dy or 0))
+    w.farming = module(7, "FarmingModule_01", { w.f_hull, w.f_gap })
+    w.crew = module(5, "CrewModule_02", { w.c_hull, w.c_gap })
+    w.admin = module(3, "AdminModule_02L", { w.a_hull, w.a_gap })
+    w.medical = module(4, "MedicalModule_02", { w.m_hull, w.m_gap })
+    if not opts.no_fc_hall then w.fc_hall = hull({ 5905, opts.fc_left or 480, 436, 640, 644 }) end
+    w.am_hall = hull({ 7446, 47, -541, 239, -508 })
+    w.sub = outpost({ w.farming, w.crew, w.admin, w.medical })
+    return w
+end
+
+-- left, bottom, right, top of an entity's local Rect.
+local function rect_edges(entity)
+    local r = entity.Rect
+    return string.format("%d,%d,%d,%d", r.X, r.Y - r.Height, r.X + r.Width, r.Y)
+end
+
+local function seam_lines(text)
+    local lines = {}
+    for line in text:gmatch("[^\n]+") do
+        if line:find("seam", 1, true) then lines[#lines + 1] = line end
+    end
+    return lines
+end
+
+local function farming_crew_pair(sub)
+    for _, pair in ipairs((pairs_of(sub))) do
+        if pair.a.gap.ID == 4897 then return pair end
+    end
+    return nil
+end
+
+do -- Cooper's case: hallway 5905's left edge moves onto Farming's hull edge inside the constructor (hook 1), its
+   -- right edge stays at Crew's and its height is kept; no module hull changes; the flush up-down hallway is untouched.
+    local w = seam_outpost()
+    world.generate = function() error("must not build") end
+    local in_hook1, relinked_in_hook1
+    load_outpost(w.sub, nil, function()
+        in_hook1 = rect_edges(w.fc_hall)
+        relinked_in_hook1 = table.concat(world.relinked or {}, ",")
+    end)
+    local text = logs_text()
+    eq("seam: hallway fitted in hook 1", in_hook1, "479,436,640,644")
+    eq("seam: hallway still fitted after the load", rect_edges(w.fc_hall), "479,436,640,644")
+    eq("seam: Farming hull unchanged", rect_edges(w.f_hull), "-1073,438,479,694")
+    eq("seam: Crew hull unchanged", rect_edges(w.c_hull), "640,404,1248,724")
+    eq("seam: Admin hull unchanged", rect_edges(w.a_hull), "-113,-781,319,-541")
+    eq("seam: Medical hull unchanged", rect_edges(w.m_hull), "-1041,-508,303,-220")
+    eq("seam: flush up-down hallway untouched", rect_edges(w.am_hall), "47,-541,239,-508")
+    eq("seam: one rect made, while loading", #(world.rects_made or {}) == 1 and world.rects_made[1].loading, true)
+    eq("seam: both doorway gaps relinked in hook 1", relinked_in_hook1, "4897,4226")
+    local lines = seam_lines(text)
+    eq("seam: one seam line", #lines, 1)
+    eq("seam: logged", lines[1], "[OutpostMultiConnect] closed a 1 px seam at FarmingModule_01")
+    check("seam: not stale", not text:find("stale", 1, true), text)
+    has("seam: pair reopened", text, "gap 4226): distance 161 px, offset 2 px: reopened (hallway already there)")
+end
+
+do -- Both ends short: Crew 2 px further (the stale limit) is fitted too; up-down, Medical 1 px up grows the hallway's
+   -- top by 1 px and keeps its bottom on Admin's hull.
+    local w = seam_outpost({ crew_dx = 2, medical_dy = 1 })
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    local text = logs_text()
+    eq("both ends: hallway spans Farming to Crew", rect_edges(w.fc_hall), "479,436,642,644")
+    eq("up-down: hallway spans Admin to Medical", rect_edges(w.am_hall), "47,-541,239,-507")
+    has("both ends: Crew logged", text, "closed a 2 px seam at CrewModule_02")
+    has("up-down: Medical logged", text, "closed a 1 px seam at MedicalModule_02")
+    eq("both ends: three seam lines", #seam_lines(text), 3)
+end
+
+do -- 3 px short of Crew's hull is stale, not fitted: removed and rebuilt (flush) instead.
+    local w = seam_outpost({ crew_dx = 3 })
+    world.generate = vanilla_like_hallway(9995, w.f_hull, w.c_hull, true)
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("3 px: stale", text,
+        "removed stale side hallway (3 px away from CrewModule_02) between FarmingModule_01 and CrewModule_02")
+    check("3 px: old hallway removed", w.fc_hall.Removed)
+    eq("3 px: no seam closed", #seam_lines(text), 0)
+    local hall = entity_by_id(9995)
+    eq("3 px: rebuilt hallway flush", hall and hall.Rect.X .. "," .. (hall.Rect.X + hall.Rect.Width), "479,643")
+end
+
+do -- The fit itself never fits a hallway 3 px short at one end, even with the other end flush.
+    local w = seam_outpost({ fc_left = 482 })
+    w.sub.Loading = true
+    local pair = farming_crew_pair(w.sub)
+    check("3 px direct: the pair has the hallway", pair and pair.hallway and pair.hallway[5905])
+    api.fit_hallway(w.sub, pair, { [5905] = true })
+    eq("3 px direct: hallway unchanged", rect_edges(w.fc_hall), "482,436,640,644")
+    eq("3 px direct: nothing logged", #seam_lines(logs_text()), 0)
+end
+
+do -- Never once the outpost has loaded (the Hull.Rect setter would run Gap.UpdateHulls): an error, nothing changed.
+    local w = seam_outpost()
+    w.sub.Loading = false
+    local pair = farming_crew_pair(w.sub)
+    local ok, err = pcall(api.fit_hallway, w.sub, pair, { [5905] = true })
+    eq("not loading: refused", ok, false)
+    eq("not loading: reason", err, "the outpost is not loading")
+    eq("not loading: hallway unchanged", rect_edges(w.fc_hall), "480,436,640,644")
+    eq("not loading: no rect made", world.rects_made, nil)
+end
+
+do -- A new hallway built 1 px short of Farming's hull is fitted right after the build.
+    local w = seam_outpost({ no_fc_hall = true })
+    local built
+    world.generate = function()
+        built = hull({ 9996, 480, 436, 640, 644 })
+        return List.new({ built })
+    end
+    load_outpost(w.sub)
+    local text = logs_text()
+    has("after build: built", text, "hallway built (1 entities)")
+    eq("after build: hallway fitted", built and rect_edges(built), "479,436,640,644")
+    has("after build: logged", text, "closed a 1 px seam at FarmingModule_01")
+    eq("after build: Farming hull unchanged", rect_edges(w.f_hull), "-1073,438,479,694")
+end
+
+do -- A fit that throws logs one line and changes nothing; the build step and the reopen still run.
+    local w = seam_outpost()
+    local make = statics["Microsoft.Xna.Framework.Rectangle"].__new
+    statics["Microsoft.Xna.Framework.Rectangle"].__new = function() error("no rectangle") end
+    world.generate = function() error("must not build") end
+    load_outpost(w.sub)
+    statics["Microsoft.Xna.Framework.Rectangle"].__new = make
+    local text = logs_text()
+    local lines = seam_lines(text)
+    eq("fit throws: one line", #lines, 1)
+    has("fit throws: logged by name", lines[1], "seam fit at gap 4897 failed: ")
+    eq("fit throws: hallway unchanged", rect_edges(w.fc_hall), "480,436,640,644")
+    has("fit throws: build step ran", text, "2 candidate pair(s) in Research")
+    has("fit throws: reopen ran", text, "gap 4226): distance 161 px, offset 2 px: reopened")
 end
 
 real_print(string.format("%d passed, %d failed", passed, failed))

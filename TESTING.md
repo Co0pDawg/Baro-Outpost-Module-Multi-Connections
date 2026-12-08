@@ -18,6 +18,10 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
    `reopened (hallway already there)` for it once the outpost is in place.
 1b. On the map (sonar or the outpost map) the new hallway sits between the Farming and Crew doors, and standing in
    it gives no pressure damage and no water.
+1c. Seam: walk slowly through both doors of the Farming/Crew side hallway, both ways, stopping in each doorway. The
+   player never gets wet (no wet overlay or dripping, no water sound) at any point. On the first load after updating
+   the mod the console shows `closed a 1 px seam at FarmingModule_01` (once per hallway end that was short); the
+   fitted hallway is saved, so later loads log no seam line, and that is a pass.
 2. Expected pair in your save: the left-right door between the Farming module and the Crew module (160 px apart).
    Walk through it both ways. Note whether it looks like a normal vanilla connection: both doors open, no wall
    left in either doorway.
