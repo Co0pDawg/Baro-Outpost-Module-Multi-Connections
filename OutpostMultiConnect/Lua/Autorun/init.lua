@@ -13,7 +13,8 @@
 --    the gaps' local Position minus the hull's WorldPosition), so it places a hallway correctly only there, as the
 --    DLC's own parent-link hallways are. This hook first removes every side hallway that no longer joins a pair
 --    that passes the rules, or no longer fits it (a module moved or was removed), then builds the new hallways,
---    so a moved pair gets its hallway rebuilt where the pair is now.
+--    so a moved pair gets its hallway rebuilt where the pair is now. It closes a seam of up to MAX_HULL_GAP px
+--    between a valid side hallway's hull and the module hulls at its ends (fit_hallway).
 -- 2. Before OutpostGenerator.SetDevicesPlayerTeamInteractable(Submarine). The DLC calls it on every load of a
 --    player-owned outpost once the outpost is in place (after its lock pass, which it runs only when the outpost
 --    changed) and when an outpost becomes player-owned. This hook removes the side hallways of modules the DLC
@@ -51,7 +52,7 @@ local LIST_TYPES = {
 local POWER_TRANSFER_TYPES = { "PowerTransfer", "PowerDistributor", "RelayComponent" }
 
 -- Game statics, set after the functions are exposed to the tests (end of file).
-local PlacedModule, OutpostGenerator, MapEntityStatic, DoorStatic, DockingPortStatic, GapPosition
+local PlacedModule, OutpostGenerator, MapEntityStatic, DoorStatic, DockingPortStatic, GapPosition, RectangleStatic
 
 local function log(text) print(TAG .. " " .. text) end
 
@@ -1227,6 +1228,76 @@ local function remove_stale_hallways(sub, lost)
     return removed
 end
 
+-- Seams ---------------------------------------------------------------------------------------------------------
+-- A side hallway end that stops MIN_SEAM to MAX_HULL_GAP px short of its module hull leaves a sliver outside every
+-- hull in the doorway (a player crossing it gets wet); shorter is flush, longer is stale (misfit_reason).
+local MIN_SEAM = 0.5
+
+-- Close the seams of the pair's side hallway (the side-hallway hulls among hull_ids), when it fits the pair: at each
+-- end that stops MIN_SEAM to MAX_HULL_GAP px short of the doorway's module hull along the passage, the hallway hull
+-- whose edge ends the run there grows to meet the module hull; across the passage it keeps its size, and a module
+-- hull never changes. Then both doorway gaps are relinked. Only while the outpost is loading: after that the
+-- Hull.Rect setter runs Gap.UpdateHulls, which would relink the sealed gaps too.
+local function fit_hallway(sub, pair, hull_ids)
+    if not sub.Loading then error("the outpost is not loading", 0) end
+    local view = outpost_view(sub)
+    local hulls = {}
+    for _, hull in ipairs(view.side_hulls) do
+        if hull_ids[hull.ID] and hull.ShouldBeSaved ~= false then table.insert(hulls, hull) end
+    end
+    if #hulls == 0 or misfit_reason(view, { hulls = hulls }, pair) ~= nil then return end
+    local rl, rb, rr, rt
+    for _, hull in ipairs(hulls) do
+        local l, b, r, t = edges(hull)
+        rl, rb = math.min(rl or l, l), math.min(rb or b, b)
+        rr, rt = math.max(rr or r, r), math.max(rt or t, t)
+    end
+    local _, _, a_right, a_top = edges(pair.a.hull)
+    local b_left, b_bottom = edges(pair.b.hull)
+    -- { px short, module, is the hull's edge the run's end, the grown Rect (X, Y = top, Width, Height) }
+    local ends
+    if pair.horizontal then
+        ends = {
+            { rl - a_right, pair.a.module, function(l) return l == rl end,
+                function(r, d) return r.X - d, r.Y, r.Width + d, r.Height end },
+            { b_left - rr, pair.b.module, function(_, _, r) return r == rr end,
+                function(r, d) return r.X, r.Y, r.Width + d, r.Height end },
+        }
+    else
+        ends = {
+            { rb - a_top, pair.a.module, function(_, b) return b == rb end,
+                function(r, d) return r.X, r.Y, r.Width, r.Height + d end },
+            { b_bottom - rt, pair.b.module, function(_, _, _, t) return t == rt end,
+                function(r, d) return r.X, r.Y + d, r.Width, r.Height + d end },
+        }
+    end
+    local fitted = false
+    for _, side in ipairs(ends) do
+        if side[1] >= MIN_SEAM and side[1] <= MAX_HULL_GAP then
+            local d = math.floor(side[1] + 0.5)
+            for _, hull in ipairs(hulls) do
+                if side[3](edges(hull)) then
+                    hull.Rect = RectangleStatic.__new(side[4](hull.Rect, d))
+                    fitted = true
+                end
+            end
+            log(string.format("closed a %.0f px seam at %s", d, module_name(side[2])))
+        end
+    end
+    if not fitted then return end
+    guarded("relink gap " .. tostring(pair.a.gap.ID), function() relink(pair.a.gap) end)
+    guarded("relink gap " .. tostring(pair.b.gap.ID), function() relink(pair.b.gap) end)
+end
+
+-- fit_hallway for every pair whose side hallway is already there.
+local function fit_hallways(sub)
+    for _, pair in ipairs((find_pairs(outpost_view(sub)))) do
+        if pair.hallway ~= nil then
+            guarded("seam fit at gap " .. tostring(pair.a.gap.ID), function() fit_hallway(sub, pair, pair.hallway) end)
+        end
+    end
+end
+
 -- Hallways built during this load's construction, by outpost ID: { a = gap ID, b = gap ID, horizontal,
 -- entity_ids }. IDs only: userdata is not kept from one hook to the other.
 local built_this_load = {}
@@ -1251,8 +1322,8 @@ local function loaded_module_count(sub)
     return n
 end
 
--- Load hook 1, after PlacedModule.InitializeLoadedModules inside the constructor: remove stale side hallways, then
--- build the new hallways.
+-- Load hook 1, after PlacedModule.InitializeLoadedModules inside the constructor: remove stale side hallways, close
+-- the seams of the valid ones, then build the new hallways (closing each one's seams).
 local function build_on_load()
     -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
     if Game.IsMultiplayer then return end
@@ -1268,12 +1339,18 @@ local function build_on_load()
         guarded("stale side hallway check", function() removed = remove_stale_hallways(sub, lost) end)
     end
     if removed > 0 or #lost > 0 then stale_removed_this_load[sub.ID] = lost end
+    guarded("seam fit", function() fit_hallways(sub) end)
     local found = find_pairs(outpost_view(sub))
     log(#found .. " candidate pair(s) in " .. tostring(sub.Info.DisplayName))
     local built = {}
     build_pairs(found, function(pair, kind)
         local ok, message = attempt(sub, pair, kind)
-        if ok and pair.built ~= nil then table.insert(built, pair.built) end
+        if ok and pair.built ~= nil then
+            table.insert(built, pair.built)
+            local ids = {}
+            for _, id in ipairs(pair.built.entity_ids) do ids[id] = true end
+            guarded("seam fit at gap " .. tostring(pair.a.gap.ID), function() fit_hallway(sub, pair, ids) end)
+        end
         return ok, message
     end)
     built_this_load[sub.ID] = built
@@ -1428,6 +1505,7 @@ if OMC_TEST then
         with_real_lists = with_real_lists,
         side_clusters = side_clusters,
         remove_stale_hallways = remove_stale_hallways,
+        fit_hallway = fit_hallway,
     }
 end
 
@@ -1447,6 +1525,7 @@ MapEntityStatic = LuaUserData.CreateStatic("Barotrauma.MapEntity")
 DoorStatic = LuaUserData.CreateStatic("Barotrauma.Items.Components.Door")
 DockingPortStatic = LuaUserData.CreateStatic("Barotrauma.Items.Components.DockingPort")
 GapPosition = LuaUserData.CreateEnumTable("Barotrauma.OutpostModuleInfo+GapPosition")
+RectangleStatic = LuaUserData.CreateStatic("Microsoft.Xna.Framework.Rectangle", true)
 
 local ok_build, build_err = pcall(Hook.Patch, "OutpostMultiConnect.buildOnLoad",
     "Barotrauma.PlacedModule", "InitializeLoadedModules",
