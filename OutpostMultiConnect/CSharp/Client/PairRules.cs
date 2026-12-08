@@ -23,6 +23,19 @@ namespace OutpostMultiConnect
         public double CY => (B + T) / 2;
     }
 
+    // Builder only: a rectangle on the screen in pixels, as the GUI has it (x right, y down, X and Y the top left).
+    public readonly struct ScreenRect
+    {
+        public readonly int X, Y, W, H;
+
+        public ScreenRect(int x, int y, int w, int h) { X = x; Y = y; W = w; H = h; }
+
+        public int Right => X + W;
+        public int Bottom => Y + H;
+
+        public override string ToString() => $"({X}, {Y}, {W} x {H})";
+    }
+
     public enum EntKind { Hull, Gap }
 
     public sealed class DoorRec
@@ -522,6 +535,47 @@ namespace OutpostMultiConnect
             double centreX = gapX + gapWidth / 2;
             double centreYUp = gapY - gapHeight / 2;
             return (centreX / boundsWidth, -centreYUp / boundsHeight);
+        }
+
+        // Builder only: the side hallway's strip on the builder map, between the two doorway boxes of a side-linked
+        // pair. horizontal (the passage runs left-right): from the right edge of the left box to the left edge of
+        // the right box; otherwise from the bottom edge of the upper box to the top edge of the lower one. Across the
+        // passage it covers both boxes (the union of their spans), the full doorway width. Null when the boxes touch
+        // or overlap along the passage, so there is no gap to draw.
+        public static ScreenRect? HallwayStrip(ScreenRect a, ScreenRect b, bool horizontal)
+        {
+            if (horizontal)
+            {
+                bool aFirst = 2 * a.X + a.W <= 2 * b.X + b.W;
+                int left = aFirst ? a.Right : b.Right, right = aFirst ? b.X : a.X;
+                if (right <= left) return null;
+                int top = Math.Min(a.Y, b.Y), bottom = Math.Max(a.Bottom, b.Bottom);
+                return new ScreenRect(left, top, right - left, bottom - top);
+            }
+            else
+            {
+                bool aFirst = 2 * a.Y + a.H <= 2 * b.Y + b.H;
+                int top = aFirst ? a.Bottom : b.Bottom, bottom = aFirst ? b.Y : a.Y;
+                if (bottom <= top) return null;
+                int left = Math.Min(a.X, b.X), right = Math.Max(a.Right, b.Right);
+                return new ScreenRect(left, top, right - left, bottom - top);
+            }
+        }
+
+        // Builder only: the hatch lines across a strip at 45 degrees (bottom left to top right on the screen), each
+        // clipped to the strip: the points with x + y = k inside it, for k from X + Y + spacing in steps of spacing
+        // while k < Right + Bottom. Each line runs from its lower-left end (x1, y1) to its upper-right end (x2, y2).
+        public static List<(int x1, int y1, int x2, int y2)> HatchLines(ScreenRect strip, int spacing)
+        {
+            var lines = new List<(int, int, int, int)>();
+            if (spacing <= 0 || strip.W <= 0 || strip.H <= 0) return lines;
+            for (int k = strip.X + strip.Y + spacing; k < strip.Right + strip.Bottom; k += spacing)
+            {
+                int x1 = Math.Max(strip.X, k - strip.Bottom);
+                int x2 = Math.Min(strip.Right, k - strip.Y);
+                lines.Add((x1, k - x1, x2, k - x2));
+            }
+            return lines;
         }
 
         public static string SnapMessage(string movedModule, Snap snap) =>
