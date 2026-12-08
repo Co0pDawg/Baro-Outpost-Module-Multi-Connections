@@ -2,7 +2,8 @@
 //   dotnet run --project tests/csharp
 // The pair-rule cases repeat the "Pair rules" section of tests/run_tests.lua with the same real fixture rects
 // (Cooper's Research outpost, save-file IDs, left, bottom, right, top with y up), so the C# port must give the
-// same accepted pairs and near misses as the Lua. The snap cases cover the builder-only snap.
+// same accepted pairs and near misses as the Lua. The snap cases cover the builder-only snap, and the strip cases
+// the side hallway strip drawn on the builder map.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -104,6 +105,7 @@ static class Program
     {
         PairRuleCases();
         SnapCases();
+        HallwayStripCases();
         Console.WriteLine($"{passed} passed, {failed} failed");
         Environment.Exit(failed == 0 ? 0 : 1);
     }
@@ -459,5 +461,43 @@ static class Program
             Check("hallway length over 2500 invalid", !PairRules.IsHallwayLengthValid(2501));
             Check("hallway length unknown position invalid", !PairRules.IsHallwayLengthValid(PairRules.HallwayLength(0, 1, 0)));
         }
+    }
+
+    static void HallwayStripCases()
+    {
+        // Two 20 x 40 doorway boxes 100 px apart, the right one 3 px lower (screen y down).
+        var left = new ScreenRect(100, 200, 20, 40);
+        var right = new ScreenRect(220, 203, 20, 40);
+        var want = new ScreenRect(120, 200, 100, 43);
+        Eq("strip left-right", PairRules.HallwayStrip(left, right, true), want);
+        Eq("strip left-right, boxes swapped", PairRules.HallwayStrip(right, left, true), want);
+
+        // Two 40 x 20 boxes 60 px apart up-down, the lower one 2 px to the left.
+        var upper = new ScreenRect(300, 100, 40, 20);
+        var lower = new ScreenRect(298, 180, 40, 20);
+        var wantV = new ScreenRect(298, 120, 42, 60);
+        Eq("strip up-down", PairRules.HallwayStrip(upper, lower, false), wantV);
+        Eq("strip up-down, boxes swapped", PairRules.HallwayStrip(lower, upper, false), wantV);
+
+        Eq("strip boxes overlapping left-right: empty",
+            PairRules.HallwayStrip(left, new ScreenRect(110, 200, 20, 40), true), null);
+        Eq("strip boxes overlapping up-down: empty",
+            PairRules.HallwayStrip(upper, new ScreenRect(300, 110, 40, 20), false), null);
+        Eq("strip boxes touching: empty", PairRules.HallwayStrip(left, new ScreenRect(120, 200, 20, 40), true), null);
+        Eq("strip boxes on one spot: empty", PairRules.HallwayStrip(left, left, true), null);
+
+        // Hatch lines at 45 degrees, clipped to the strip: k = x + y from 328 to 456 in steps of 8.
+        var lines = PairRules.HatchLines(want, 8);
+        Eq("hatch count", lines.Count, 17);
+        Check("hatch lines inside the strip", lines.All(l =>
+            l.x1 >= want.X && l.x1 <= want.Right && l.x2 >= want.X && l.x2 <= want.Right
+            && l.y1 >= want.Y && l.y1 <= want.Bottom && l.y2 >= want.Y && l.y2 <= want.Bottom));
+        Check("hatch lines at 45 degrees, lower left to upper right",
+            lines.All(l => l.x1 + l.y1 == l.x2 + l.y2 && l.x1 <= l.x2 && l.y1 >= l.y2));
+        Check("hatch lines 8 px apart",
+            lines.Select((l, i) => l.x1 + l.y1 - (want.X + want.Y) == 8 * (i + 1)).All(ok => ok));
+        Eq("hatch first line (corner)", lines.FirstOrDefault(), (120, 208, 128, 200));
+        Eq("hatch a full-height line", lines.ElementAtOrDefault(6), (133, 243, 176, 200));
+        Eq("hatch empty strip: none", PairRules.HatchLines(new ScreenRect(0, 0, 0, 10), 8).Count, 0);
     }
 }

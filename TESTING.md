@@ -99,9 +99,12 @@ line.
     `near miss: offset 17 px: move MedicalModule_02 17 px left`. A pair that passes the connect rules shows two green
     squares (the prototype still builds at most two new hallways per load).
     Other doorway squares keep their usual colours.
-22. Side-link boxes: the doorways of an existing side hallway (Farming/Crew, Admin/Medical) show a green hatched box,
-    drawn like the game's own doorway squares, and hovering shows `side hallway`. Clicking one does nothing. Placing a
-    new module still works on the usual orange squares; the green boxes are not placement targets.
+22. Side-link boxes: the doorways of an existing side hallway (Farming/Crew, Admin/Medical) show a blue hatched box,
+    drawn like the game's own doorway squares, and hovering shows `side hallway`. A blue hatched strip fills the
+    hallway between the two boxes, the full doorway width across, and stays clipped to the map when you pan or zoom.
+    Dragging one of the modules stretches or shortens the strip with it. Clicking a box does nothing. Placing a
+    new module still works on the usual orange squares; the blue boxes are not placement targets. Green and red
+    squares keep their meaning (will connect, near miss).
 23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.1.0)` still
     shows and checks 1 to 4 still pass; the builder shows no colours, no outlines and no snap.
 24. DLC update safety: after a Home & Harbor update, load once with the console open. Each renamed DLC name gives one

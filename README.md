@@ -120,8 +120,10 @@ dragged module ends up (the snap below).
 - **Doorway colours.** A doorway square (other than one a queued module will attach to) turns green when its pair passes the connect rules above (the mod
   still builds at most two new hallways per load), and red for a near miss, with the reason as its tooltip
   (`near miss: offset 17 px: move MedicalModule_02 17 px left`).
-- **Side hallways.** A doorway that already opens onto a side hallway gets a green hatched box, like the game's
-  own doorway squares, with the tooltip `side hallway`.
+- **Side hallways.** A doorway that already opens onto a side hallway gets a blue hatched box, like the game's
+  own doorway squares, with the tooltip `side hallway`. Between the two boxes of a side-linked pair, a blue hatched
+  strip marks the hallway, like the game's own parent-link hallways; it follows a module while you drag it. Blue
+  keeps side links apart from the builder's green module outlines and the green and red doorway squares.
 
 The rules are the Lua rules, ported to `PairRules.cs`; the two must change together. The C# part finds the
 DLC's builder screen by name. If a DLC update renames something, it logs one `not found in Home & Harbor: <name>`
