@@ -134,6 +134,8 @@ Download the zip from the [latest release](https://github.com/Co0pDawg/Baro-Outp
 back up your campaign save, copy the `OutpostMultiConnect` folder into `<Barotrauma>/LocalMods/`, and enable it with
 LuaCs in the Mods menu. `TESTER-README.txt` in the zip has the full usage notes.
 
+The Steam Workshop page text and the publishing steps are in [docs/workshop/](docs/workshop/PUBLISHING.md).
+
 ## License
 
 The code is MIT licensed (see `LICENSE`). Home & Harbor is a paid Barotrauma DLC; this mod contains
