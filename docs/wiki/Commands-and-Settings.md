@@ -22,7 +22,7 @@ It reads only; it changes nothing. If it fails, it prints `omc_pairs error: <err
 
 A pair line looks like this:
 
-`left-right FarmingModule_01 (module 7, gap 1234) <-> CrewModule_02 (module 8, gap 1240): distance 160 px, offset 0 px`
+`left-right FarmingModule_01 (module 7, gap N) <-> CrewModule_02 (module M, gap N): distance 160 px, offset N px`
 
 - `left-right` or `up-down`: which way the passage runs.
 - The module name, its index in the outpost, and the doorway's ID. The doorway IDs in game differ from the IDs
