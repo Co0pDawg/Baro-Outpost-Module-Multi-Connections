@@ -1,0 +1,73 @@
+[b]Requires the Home & Harbor DLC.[/b] The mod contains none of the DLC's code. It works only in Home & Harbor player outposts.
+
+[h1]Outpost Module Multi-Connections[/h1]
+In the Home & Harbor outpost builder, every module joins only its parent, so a growing outpost becomes a maze. This mod also connects modules that sit side by side with facing doorways. It builds the game's own hallway between them when your player outpost loads, so the new link looks and works like a normal one.
+
+[b]Back up your campaign save before you try it.[/b]
+
+[h2]What it does[/h2]
+Two sealed doorways on different modules get a side hallway when:
+[list]
+[*]they face each other (side doors left-right, or stacked hatches up-down) on each module's outer edge;
+[*]the two modules are more than 32 px and at most 600 px apart;
+[*]the doorway centres line up within 4 px across the passage;
+[*]no other room or hallway sits between them.
+[/list]
+The hallway piece is picked by the game from the available hallway modules, modded ones included. Doorways at a docking port, doorways a module marks as not for use between modules, and doorways already in a parent link are never used.
+
+[b]Near misses.[/b] A facing pair that misses a rule stays sealed, and the console says what to move, for example [i]offset 17 px: move MedicalModule_02 17 px left[/i].
+
+[b]Hallways follow their modules.[/b] Move or remove a side-linked module in the builder, and on the next load its side hallway is rebuilt where the pair is now, or removed. Loose items in a removed hallway (including things attached to its walls) are moved into the neighbouring module, never deleted. A doorway left without a partner is closed and sealed again.
+
+[b]If a hallway cannot be built[/b] (no hallway module fits, or the game's hallway code fails), the mod removes what it added and leaves both doorways exactly as they were, then logs one line.
+
+[h2]Optional: builder screen help (C#)[/h2]
+With [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2795927223]Cs For Barotrauma[/url] (C# scripting in LuaCs), the builder screen also gets:
+[list]
+[*][b]Snap on release.[/b] Let go of a dragged module near a facing doorway (up to 24 px off along the drag direction) and it lines up exactly.
+[*][b]Doorway colours.[/b] Green squares for a pair that will connect, red for a near miss, with the reason as a tooltip.
+[*][b]Side hallways shown.[/b] Doorways that already open onto a side hallway get a green hatched box.
+[/list]
+LuaCs asks before it runs a mod's C# code, and that code runs with full access to your computer, so allow it only if you trust the mod. The C# part is client only and builds nothing. Without it the hallways still connect.
+
+[h2]Console commands[/h2]
+Open the console with F3. Every line the mod prints starts with [b][OutpostMultiConnect][/b].
+[list]
+[*][b]omc_pairs[/b] lists the candidate pairs, the near misses with their reason, and the side hallways in your player outpost.
+[/list]
+
+[h2]Requirements[/h2]
+[list]
+[*]Barotrauma 1.15.34.1 with the [b]Home & Harbor[/b] DLC.
+[*][b]Lua For Barotrauma[/b] (LuaCs), required: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2559634234]Lua For Barotrauma[/url]. Installed and enabled.
+[*]Optional: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2795927223]Cs For Barotrauma[/url], for the builder screen help only.
+[/list]
+
+[h2]Load order[/h2]
+Any position. The mod has no XML content.
+
+[h2]Compatibility[/h2]
+[list]
+[*]No vanilla items or outpost modules are overridden.
+[*]Modded outpost modules work: the mod reads only geometry and the game's own data, with no list of module names or sizes.
+[*]For module authors: add [b]nomulticonnect[/b] to a module's module flags to keep it from ever being side-connected. Its parent link is not affected.
+[*]Another mod that changes how player outposts load, or the Home & Harbor builder screen, may conflict with this one.
+[/list]
+
+[h2]Multiplayer[/h2]
+The mod does nothing in multiplayer yet. It loads and logs its load line, but builds no side hallways and lists no pairs. Single player only for now.
+
+[h2]Known issues[/h2]
+[list]
+[*]At most two new side hallways are built per load. More pairs connect on later loads.
+[*]Doorways must line up within 4 px. Without the C# part there is no snap, so move the module by hand until the console's near-miss line goes away.
+[*]A drag moves a module along one axis only, so an offset across that axis cannot be snapped. Newly placed modules are not snapped.
+[*]A cabinet or bracket in a side hallway that still holds items stops that hallway's removal, so those items are not dropped. Empty it first.
+[*]A Home & Harbor update may switch off parts of the C# builder help. The console names what is missing, and the side hallways still connect.
+[*]Single player only, as above.
+[/list]
+
+[h2]Source[/h2]
+[url=https://github.com/Co0pDawg/Baro-Outpost-Module-Multi-Connections]github.com/Co0pDawg/Baro-Outpost-Module-Multi-Connections[/url]. MIT license.
+
+Maintained for my own play, balanced to stay close to vanilla. Report bugs in the comments with your game version and mod list.
