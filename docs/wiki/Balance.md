@@ -37,7 +37,7 @@ attach axis.
 | Largest cluster the mod removes | n/a | 3 rooms, 40 entities, 664 px long, 400 px wide | Anything bigger, "such as a module whose mod is no longer enabled, is left alone" (README). |
 | Loose items in a removed hallway | n/a | Moved into the neighbouring module | "So nothing is lost" (README). |
 | Stocked cabinet or bracket | n/a | Stops the removal | So its items are not dropped where the hallway was (README). |
-| Power between the two modules | The game's hallway code wires the two modules' junction boxes when each doorway has one linked to it | No power link through a side hallway; the mod adds no wiring | Not stated. |
+| Power between the two modules | The game's hallway code wires the two modules' junction boxes when each doorway has one linked to it | The mod adds no wiring of its own; in testing a side hallway did not join the two modules' power | Not stated. |
 
 ## Builder help (C# part)
 
