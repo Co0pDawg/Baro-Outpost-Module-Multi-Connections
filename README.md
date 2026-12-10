@@ -4,7 +4,7 @@ A Barotrauma mod for the Home & Harbor outpost builder. Every module joins only 
 becomes a maze. This mod connects modules that sit side by side with facing doorways as well, using the
 game's own hallway code.
 
-**Status: early release (v0.1.0).** It builds at most two new side hallways per load and is single player only. See
+**Status: early release (v0.1.1).** It builds at most two new side hallways per load and is single player only. See
 `TESTING.md`.
 
 Needs LuaCs and the Home & Harbor DLC. The mod contains no DLC code. It hooks two public game methods the DLC
