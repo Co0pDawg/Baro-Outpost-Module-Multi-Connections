@@ -1,6 +1,6 @@
 # Publishing to the Steam Workshop
 
-The in-game steps for Barotrauma 1.15.34.1. One package, `OutpostMultiConnect`, no add-ons. UI names in quotes
+The in-game steps for Barotrauma 1.15.38.1 (first written for 1.15.34.1). One package, `OutpostMultiConnect`, no add-ons. UI names in quotes
 are the game's English texts, cited as `EnglishVanilla.xml:<line>` (in
 `<Barotrauma>/Content/Texts/English/`). Names marked *(Steam)* are Steam's own web pages, not game texts.
 Steps that name no line number name a UI element only.
@@ -40,7 +40,7 @@ Steps that name no line number name a UI element only.
 | "Tags" | `EnglishVanilla.xml:203`, `9467`, `9475` | "Outpost" and "QOL" |
 | "Visibility" | `EnglishVanilla.xml:259`, `263` | "Hidden" |
 
-Change note for 0.1.0 (the repo has no CHANGELOG.md yet; the GitHub release v0.1.0 has the long form):
+Change note for 0.1.0 (CHANGELOG.md has every version's notes):
 
 > First Workshop release. Side hallways between facing Home & Harbor outpost modules, built when the player
 > outpost loads; hallways follow moved or removed modules; near-miss advice in the console; optional C# builder
@@ -99,12 +99,12 @@ Give Mod Support Bot the Workshop link.
 ## 8. Updating later
 
 1. Bump `modversion` in `OutpostMultiConnect/filelist.xml` and the version in the load line
-   `log("loaded (v0.1.0)")` near the end of `OutpostMultiConnect/Lua/Autorun/init.lua` to the same number.
+   `log("loaded (v<version>)")` near the end of `OutpostMultiConnect/Lua/Autorun/init.lua` to the same number.
    Update the version in TESTING.md's load-line checks too.
 2. Copy `OutpostMultiConnect/` to `LocalMods/OutpostMultiConnect` as before. Check that the LocalMods filelist
    still has the `steamworkshopid` from step 3. Without it the game publishes a new Workshop item instead of
    updating this one.
 3. "Mods", "Publish" tab, select the item under "Published". Check "Mod version". Write the change note for the
-   new version and press "Update" (`EnglishVanilla.xml:314`).
+   new version (its CHANGELOG.md entry, shortened) and press "Update" (`EnglishVanilla.xml:314`).
 4. If the update changes what ships (a new requirement, multiplayer support, a fixed known issue), update
    `docs/workshop/outpost-multi-connect.bbcode` and paste it as the "Description" too.

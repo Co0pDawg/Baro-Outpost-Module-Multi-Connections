@@ -6,11 +6,13 @@ using System.Reflection;
 using Barotrauma;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace OutpostMultiConnect
 {
     // Home & Harbor builder screen: snap a released module so a facing side doorway lines up, colour the doorway
-    // squares green (will connect) or red (near miss), and mark doorways that already have a side hallway.
+    // squares green (will connect) or red (near miss), and mark doorways that already have a side hallway, and the
+    // side hallway between them, in blue.
     // The DLC types are internal, so every DLC type and member is found by name at run time; nothing here refers
     // to a DLC type at compile time. A missing name logs one line and turns off only the feature that needs it.
     // A patch body never throws: the first error is logged and that feature is off for the session.
@@ -24,10 +26,19 @@ namespace OutpostMultiConnect
         const string PendingModuleName = "HomeAndHarbor.OutpostBuilder+PendingOutpostModule"; // nested class
 
         static Harmony harmony;
-        static bool snapOn, markersOn;
+        static bool snapOn, markersOn, hallwaysOn;
+
+        // Side links are blue, apart from the builder's green module outlines and the green/red doorway squares.
+        static readonly Color SideLinkColor = new Color(80, 160, 255);
+        const int HatchSpacing = 8; // px between the hatch lines of a side hallway strip
+
+        // The side-linked pairs' boxes from the last minimap rebuild, drawn every frame as a strip between them.
+        static readonly List<(GUIComponent a, GUIComponent b, bool horizontal)> sideHallways =
+            new List<(GUIComponent, GUIComponent, bool)>();
+        static object sideHallwaysUI;
 
         // Resolved members (null when missing).
-        static MethodInfo clientWriteMove, canMoveWithoutOverlaps, createMiniMap;
+        static MethodInfo clientWriteMove, canMoveWithoutOverlaps, createMiniMap, drawMiniMap;
         static FieldInfo managementInstance;
         static PropertyInfo managementBuilderUI;
         static FieldInfo uiOutpostData, pendingGap;
@@ -35,7 +46,7 @@ namespace OutpostMultiConnect
         static FieldInfo uiOutpost, uiModulesToMove, uiPendingModulesToMove, uiGapElements, uiModuleElements, uiContainer;
         static Type pendingModuleType;
 
-        public static bool AnyFeatureOn => snapOn || markersOn;
+        public static bool AnyFeatureOn => snapOn || markersOn || hallwaysOn;
 
         public static void Log(string text) => LuaCsLogger.LogMessage("[OutpostMultiConnect] " + text);
 
@@ -70,6 +81,8 @@ namespace OutpostMultiConnect
                     typeof(Vector2) }));
             createMiniMap = Member(ui, "CreateMiniMap", () => AccessTools.Method(ui, "CreateMiniMap",
                 new[] { typeof(Submarine), typeof(Location), typeof(GUIComponent) }));
+            drawMiniMap = Member(ui, "DrawMiniMap", () => AccessTools.Method(ui, "DrawMiniMap",
+                new[] { typeof(SpriteBatch), typeof(GUICustomComponent) }));
             managementInstance = Member(management, "Instance", () => AccessTools.Field(management, "Instance"));
             managementBuilderUI = Member(management, "OutpostBuilderUI", () => AccessTools.Property(management, "OutpostBuilderUI"));
             uiOutpost = Member(ui, "outpost", () => AccessTools.Field(ui, "outpost"));
@@ -90,6 +103,14 @@ namespace OutpostMultiConnect
                 uiPendingModulesToMove, pendingModuleType, uiOutpostData, dataPendingModules, pendingGap);
             markersOn = Patch(createMiniMap, nameof(MiniMapPostfix), false, "doorway colours and side-link markers",
                 uiOutpost, uiGapElements, uiModuleElements, uiOutpostData, dataPendingModules, pendingGap);
+            if (markersOn)
+            {
+                hallwaysOn = Patch(drawMiniMap, nameof(DrawMiniMapPostfix), false, "side hallway strips", uiContainer);
+            }
+            else
+            {
+                Log("side hallway strips: off (they need the side-link markers)");
+            }
             return true;
         }
 
@@ -118,7 +139,14 @@ namespace OutpostMultiConnect
         {
             harmony?.UnpatchSelf(); // this plugin's patches only
             harmony = null;
-            snapOn = markersOn = false;
+            snapOn = markersOn = hallwaysOn = false;
+            ClearSideHallways();
+        }
+
+        static void ClearSideHallways()
+        {
+            sideHallways.Clear();
+            sideHallwaysUI = null;
         }
 
         // The outpost as PairRules records, with the doorways that queued (pending) modules will attach to.
@@ -211,6 +239,7 @@ namespace OutpostMultiConnect
         // CreateMiniMap rebuilds every square from scratch, so this runs after each rebuild.
         static void MiniMapPostfix(object __instance)
         {
+            ClearSideHallways(); // the old boxes are gone with the old minimap
             if (!markersOn) return;
             try
             {
@@ -219,6 +248,7 @@ namespace OutpostMultiConnect
             catch (Exception e)
             {
                 markersOn = false;
+                ClearSideHallways();
                 Log("doorway marker error, doorway colours off for this session: " + e);
             }
         }
@@ -269,7 +299,17 @@ namespace OutpostMultiConnect
                     entry.Value.ToolTip = text;
                 }
             }
-            AddSideLinkMarkers(ui, view, moduleElements, marked);
+            var boxes = AddSideLinkMarkers(ui, view, moduleElements, marked);
+            // A pair whose doorways both open onto the same side hallway gets a strip between its two boxes.
+            foreach (Pair pair in accepted.Concat(near))
+            {
+                if (pair.Hallway == null) continue;
+                if (boxes.TryGetValue(pair.A.Gap.Id, out GUIComponent a) && boxes.TryGetValue(pair.B.Gap.Id, out GUIComponent b))
+                {
+                    sideHallways.Add((a, b, pair.Horizontal));
+                }
+            }
+            sideHallwaysUI = ui;
         }
 
         static void SetColour(GUIComponent element, Color colour)
@@ -280,17 +320,18 @@ namespace OutpostMultiConnect
             element.DisabledColor = colour;
         }
 
-        // A green hatched box over each doorway that opens onto a side hallway (the game draws no square there, since
+        // A blue hatched box over each doorway that opens onto a side hallway (the game draws no square there, since
         // the doorway is open and not a parent link): a button in the "ScanLines" style, as the game draws its
         // parent-link doorway squares, disabled so it takes no clicks but still shows its tooltip. Children of the
         // module's square, placed the way the game places its own doorway squares; never added to
         // miniMapGapElements, which the game reads as placement targets. A doorway that already has a game square is
-        // left to it.
-        static void AddSideLinkMarkers(object ui, PairRules.View view, Dictionary<PlacedModule, GUIComponent> moduleElements,
-            HashSet<int> marked)
+        // left to it. Returns the boxes by gap ID.
+        static Dictionary<int, GUIComponent> AddSideLinkMarkers(object ui, PairRules.View view,
+            Dictionary<PlacedModule, GUIComponent> moduleElements, HashSet<int> marked)
         {
+            var boxes = new Dictionary<int, GUIComponent>();
             var container = uiContainer?.GetValue(ui) as GUIComponent;
-            Color green = GUIStyle.Green;
+            Color blue = SideLinkColor;
             var gapsById = view.Modules.SelectMany(m => m.Entities).Where(e => e.Kind == EntKind.Gap)
                 .GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
             foreach (var entry in moduleElements)
@@ -312,19 +353,72 @@ namespace OutpostMultiConnect
                     {
                         RelativeOffset = new Vector2((float)offsetX, (float)offsetY),
                     };
-                    new GUIButton(transform, Alignment.Center, "ScanLines", green)
+                    boxes[gap.ID] = new GUIButton(transform, Alignment.Center, "ScanLines", blue)
                     {
                         ToolTip = "side hallway",
                         UserData = "omc-side-link",
                         ClampMouseRectToGUIComponent = container,
                         // Disabled, it draws DisabledColor and ignores clicks; hover still shows the tooltip.
                         Enabled = false,
-                        DisabledColor = green,
-                        OutlineColor = green,
+                        DisabledColor = blue,
+                        OutlineColor = blue,
                         OutlineThickness = 2f,
                     };
                 }
             }
+            return boxes;
+        }
+
+        // Side hallway strips ----------------------------------------------------------------------------------------
+        // DrawMiniMap is the minimap container's draw callback, run every frame inside the container's scissor
+        // rectangle (GUICustomComponent with HideElementsOutsideFrame), so the strips are clipped to the map as the
+        // game's own hallways are. Each strip is drawn from the boxes' live screen rects, so it follows a drag.
+        static void DrawMiniMapPostfix(object __instance, SpriteBatch __0)
+        {
+            if (!hallwaysOn || sideHallways.Count == 0 || __instance != sideHallwaysUI) return;
+            try
+            {
+                DrawSideHallways(__instance, __0);
+            }
+            catch (Exception e)
+            {
+                hallwaysOn = false;
+                ClearSideHallways();
+                Log("side hallway strip error, strips off for this session: " + e);
+            }
+        }
+
+        static void DrawSideHallways(object ui, SpriteBatch spriteBatch)
+        {
+            var container = uiContainer.GetValue(ui) as GUIComponent;
+            if (container == null || spriteBatch == null) return;
+            Color fill = SideLinkColor * 0.3f, hatch = SideLinkColor * 0.8f;
+            foreach (var (boxA, boxB, horizontal) in sideHallways)
+            {
+                if (!IsInside(boxA, container) || !IsInside(boxB, container)) continue;
+                ScreenRect? strip = PairRules.HallwayStrip(ToScreenRect(boxA.Rect), ToScreenRect(boxB.Rect), horizontal);
+                if (strip == null) continue;
+                ScreenRect s = strip.Value;
+                var rect = new Rectangle(s.X, s.Y, s.W, s.H);
+                GUI.DrawRectangle(spriteBatch, rect, fill, isFilled: true);
+                foreach (var (x1, y1, x2, y2) in PairRules.HatchLines(s, HatchSpacing))
+                {
+                    GUI.DrawLine(spriteBatch, new Vector2(x1, y1), new Vector2(x2, y2), hatch);
+                }
+                GUI.DrawRectangle(spriteBatch, rect, SideLinkColor, isFilled: false, thickness: 2f);
+            }
+        }
+
+        static ScreenRect ToScreenRect(Rectangle r) => new ScreenRect(r.X, r.Y, r.Width, r.Height);
+
+        // False once the box is no longer in the builder's minimap (its parent chain does not reach the container).
+        static bool IsInside(GUIComponent box, GUIComponent container)
+        {
+            for (GUIComponent c = box; c != null; c = c.Parent)
+            {
+                if (c == container) return true;
+            }
+            return false;
         }
     }
 }
