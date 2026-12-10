@@ -17,6 +17,11 @@ calls while loading a player outpost, and builds the hallway with the public `Ou
   of modules the game removed after the first hook, finishes the new hallways, reopens every side hallway the game
   sealed again, and logs near misses.
 
+## Documentation
+
+The player wiki starts at [docs/wiki/Home.md](docs/wiki/Home.md): how side hallways are chosen and built, the
+builder map colours and snap, the console commands, the limits, and a comparison with vanilla.
+
 ## Which doorways connect
 
 Two sealed doorways connect when all of these hold:
