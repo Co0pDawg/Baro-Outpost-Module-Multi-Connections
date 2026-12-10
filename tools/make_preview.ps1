@@ -33,12 +33,14 @@ $g.DrawString('Multi-Connections', $titleFont, (New-Brush '#f2f7f5'), (New-Objec
 $g.DrawString('Side hallways between facing modules', $subFont, (New-Brush '#8fd3c4'), (New-Object System.Drawing.RectangleF 0, 128, 512, 32), $center)
 
 # Diagram: four modules in a 2x2 layout. Parent links (grey) form a tree: A-B, A-C, C-D.
-# The mod adds the side hallway B-D (green), which the game alone never builds.
+# The mod adds the side hallway B-D (blue, hatched, as the mod draws it on the in-game builder map), which the
+# game alone never builds.
 $moduleFill = New-Brush '#2f5866'
 $moduleEdge = New-Pen '#9cc4cf' 3
 $parentFill = New-Brush '#5d6b70'
-$sideFill = New-Brush '#3ccf6e'
-$sideEdge = New-Pen '#b6f5c9' 2
+$sideFill = New-Brush '#50a0ff'   # the mod's in-game side-link colour, RGB 80,160,255
+$sideEdge = New-Pen '#c4e0ff' 2
+$sideHatch = New-Pen '#c4e0ff' 2
 $doorFill = New-Brush '#f0b44a'
 $nameBrush = New-Brush '#e3eef0'
 
@@ -57,6 +59,10 @@ $g.FillRectangle($parentFill, 118, 304, 36, 60)
 $g.FillRectangle($parentFill, 214, 399, 84, 36)
 # The mod's side hallway: Crew-Medical (up-down).
 $g.FillRectangle($sideFill, 358, 304, 36, 60)
+# Diagonal hatching, clipped to the strip, like the builder map's side hallway strip.
+$g.SetClip((New-Object System.Drawing.Rectangle 358, 304, 36, 60))
+for ($k = -60; $k -lt 36; $k += 10) { $g.DrawLine($sideHatch, (358 + $k), 364, (358 + $k + 60), 304) }
+$g.ResetClip()
 $g.DrawRectangle($sideEdge, 358, 304, 36, 60)
 
 foreach ($m in $modules) {
@@ -73,13 +79,13 @@ foreach ($d in @(@(212, 238), @(292, 238), @(212, 409), @(292, 409))) {
 foreach ($d in @(@(128, 302), @(128, 358))) {
     $g.FillRectangle($doorFill, $d[0], $d[1], 16, 8)
 }
-# The side hallway's doorways in green.
+# The side hallway's doorways in blue.
 $g.FillRectangle($sideFill, 368, 302, 16, 8)
 $g.FillRectangle($sideFill, 368, 358, 16, 8)
 
 # Label for the new link.
 $tagFont = New-Object System.Drawing.Font 'Segoe UI', 16, ([System.Drawing.FontStyle]::Bold), 'Pixel'
-$g.DrawString('NEW', $tagFont, (New-Brush '#3ccf6e'), 402, 322)
+$g.DrawString('NEW', $tagFont, (New-Brush '#50a0ff'), 402, 322)
 
 # Legend along the bottom.
 $legendFont = New-Object System.Drawing.Font 'Segoe UI', 15, ([System.Drawing.FontStyle]::Regular), 'Pixel'
