@@ -4,18 +4,20 @@ A Barotrauma mod for the Home & Harbor outpost builder. Every module joins only 
 becomes a maze. This mod connects modules that sit side by side with facing doorways as well, using the
 game's own hallway code.
 
-**Status: early release (v0.1.1).** It builds at most two new side hallways per load and is single player only. See
+**Status: early release (v0.2.0).** It builds up to ten new side hallways per load and is single player only. See
 `TESTING.md`.
 
 Needs LuaCs and the Home & Harbor DLC. The mod contains no DLC code. It hooks two public game methods the DLC
-calls while loading a player outpost, and builds the hallway with the public `OutpostGenerator.GenerateHallway`:
+runs while loading a player outpost, and builds the hallway with the public `OutpostGenerator.GenerateHallway`:
 
-- after `PlacedModule.InitializeLoadedModules`, which runs while the outpost is still being put together at the
-  map origin. New hallways are built here: the game's hallway code places a piece correctly only there, as it
-  does for the DLC's own hallways. Side hallways whose modules moved or were removed are removed here first.
-- before `OutpostGenerator.SetDevicesPlayerTeamInteractable`, once the outpost is in place. This removes the side hallways
-  of modules the game removed after the first hook, finishes the new hallways, reopens every side hallway the game
-  sealed again, and logs near misses.
+- before the `Barotrauma.SubmarineBody` constructor (`SubmarineBody(Submarine, bool)`), which runs inside the
+  `Submarine` constructor after `PlacedModule.InitializeLoadedModules`, finished module additions and queued module
+  removals, while the outpost is still at the map origin with no physics body yet. New hallways are built here (the
+  game's hallway code places a piece correctly only there, and the physics body needs them before it is built), so
+  a module that just finished building connects on that first load. Side hallways whose modules moved or were
+  removed are removed here first.
+- before `OutpostGenerator.SetDevicesPlayerTeamInteractable`, once the outpost is in place. This keeps a second
+  stale check, finishes the new hallways, reopens every side hallway the game sealed again, and logs near misses.
 
 ## Documentation
 
@@ -54,7 +56,7 @@ pair connects but bots may not path through it.
 The mod then removes everything the attempt added, puts both doorways back exactly as they were, and logs
 `FAILED, left sealed: <reason>` (for an existing hallway it could not reopen, `reopen FAILED, restored previous
 state: <reason>`). If even that fails it logs `RESTORE FAILED` with both doorway IDs. A failed pair
-does not use one of the two slots, so later pairs still connect.
+does not use one of the ten slots, so later pairs still connect.
 
 ## When a module moves or is removed
 
@@ -67,9 +69,9 @@ across the passage is within 1 px of the centre between the two doorways. Otherw
 `(no doorway at the other end) between FarmingModule_01 and nothing` after the Crew module was removed, or
 `(offset 20 px: move MedicalModule_02 20 px left) between AdminModule_02L and MedicalModule_02`. A pair that
 still connects then gets a new hallway where it is now, as any new pair does, so a pair snapped from 3 px to 0 px
-gets a lined-up hallway unless the old one is already within 1 px. The game removes a module only after the
-mod's first check, so the mod checks again once the outpost is in place: a removed module's hallway goes in the
-same load (that second check only removes). A doorway left without a partner is closed and sealed: on a load that
+gets a lined-up hallway unless the old one is already within 1 px. Because the first check now runs after queued
+module removals are applied, a removed module's hallway goes in the same load (and a second remove-only check once
+the outpost is in place stays as a safety net). A doorway left without a partner is closed and sealed: on a load that
 removed a hallway the mod closes its door and runs the game's own lock pass (`OutpostGenerator.LockUnusedDoors`)
 before it reopens the side hallways that stay, since the game runs that pass only when the outpost changed.
 
@@ -110,25 +112,34 @@ To keep a module from ever being side-connected (an airlock, a reactor room, a d
 (LuaCs with C# scripting on). The first time a mod with C# loads, LuaCs asks whether to run its C# code. That code
 runs with full access to your computer, so allow it only if you trust the mod. It is client only. It builds
 nothing: the hallways are still built by the Lua part when the outpost loads. The one thing it changes is where a
-dragged module ends up (the snap below).
+placed, pending or dragged module ends up (the snap below).
 
-- **Snap on release.** When you let go of a dragged module, a side doorway on it that faces a doorway on
-  another module, and is up to 24 px off along the drag direction, lines up at 0 px, as a parent link does.
+- **Snap on release and placement.** When you let go of a dragged placed module, a side doorway on it that faces a
+  doorway on another module (placed or pending), and is up to 24 px off along the drag direction, lines up at 0 px,
+  as a parent link does. When you place a new module or drag a pending (waiting-to-be-built) module, the snap range
+  is 64 px (any near miss that is off only along the drag axis) and downward snaps are allowed, checked against the
+  builder's own overlap, airlock and restricted-module checks. While hovering a new module, the preview shows the
+  snapped spot so clicking keeps what you see.
   The console logs `snapped <module> N px <direction> to line up with <other module>`, or why it did not snap.
   A drag moves a module only along its attach axis, so an offset across that axis cannot be snapped. A pair that
   already has a side hallway snaps too, and the log adds `(its side hallway is rebuilt when the outpost next
   loads)`: the hallway is checked on the next load as above. A doorway whose side hallway reaches it alone snaps
-  too; that hallway is removed on the next load. Parent-link doorways, doorways a queued module will attach to
-  and newly placed (pending) modules are never snapped. The snap keeps the module's hallway within the builder's 0 to 2500 px, and
-  is cancelled if it would overlap another module, move the module down, or break more connecting pairs than it
-  makes.
-- **Doorway colours.** A doorway square (other than one a queued module will attach to) turns green when its pair passes the connect rules above (the mod
-  still builds at most two new hallways per load), and red for a near miss, with the reason as its tooltip
-  (`near miss: offset 17 px: move MedicalModule_02 17 px left`).
-- **Side hallways.** A doorway that already opens onto a side hallway gets a blue hatched box, like the game's
-  own doorway squares, with the tooltip `side hallway`. Between the two boxes of a side-linked pair, a blue hatched
-  strip marks the hallway, like the game's own parent-link hallways; it follows a module while you drag it. Blue
-  keeps side links apart from the builder's green module outlines and the green and red doorway squares.
+  too; that hallway is removed on the next load. Parent-link doorways and doorways a queued module will attach to
+  are never snapped. The snap keeps the module's hallway within the builder's 0 to 2500 px, and is cancelled if it
+  would overlap another module, fail the builder's placement rules (or move a placed module down), or break more
+  connecting pairs than it makes.
+- **Doorway colours (live while placing or dragging).** A doorway square on a placed, pending or previewed module
+  (other than an attached parent-link doorway or a target doorway a pending/previewed module will attach to) turns
+  green when its pair passes the connect rules above (the mod builds up to ten new hallways per load), and red for
+  a near miss, with the reason as its tooltip (`near miss: offset 17 px: move MedicalModule_02 17 px left`).
+  Squares update live while placing a new module or dragging a pending module, and return to their resting colours
+  when the drag ends or the preview detaches.
+- **Side hallways and planned hallways.** A doorway that already opens onto a side hallway gets a blue hatched box,
+  like the game's own doorway squares, with the tooltip `side hallway`. Between the two boxes of a side-linked
+  pair, a blue hatched strip marks the existing hallway; between the two squares of a connecting pair with a
+  pending or newly placed module, a green hatched strip previews the side hallway that will be built when it
+  finishes. Strips follow a module while you drag it. Blue keeps existing side links apart from the builder's green
+  module outlines and the green and red doorway squares.
 
 The rules are the Lua rules, ported to `PairRules.cs`; the two must change together. The C# part finds the
 DLC's builder screen by name. If a DLC update renames something, it logs one `not found in Home & Harbor: <name>`

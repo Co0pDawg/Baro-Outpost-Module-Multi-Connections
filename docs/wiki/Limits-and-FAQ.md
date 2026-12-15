@@ -1,36 +1,31 @@
 # Limits and FAQ
 
-Version 0.1.1 is an early release. These are its limits, and answers to the questions players ask most.
+Version 0.2.0 is an early release. These are its limits, and answers to the questions players ask most.
 
 ## Limits
 
 ### Single player only
 
-In multiplayer the mod builds no side hallways. It loads and logs `loaded (v0.1.1)`, and when the outpost loads it
+In multiplayer the mod builds no side hallways. It loads and logs `loaded (v0.2.0)`, and when the outpost loads it
 lists no candidate pairs and no near misses. Each client would build its own hallway with its own entity IDs,
 and multiplayer is not designed yet. If the C# part is on, the builder map may still show green and red squares
 in multiplayer; nothing is built from them.
 
-### Two new hallways per load
+### Ten new hallways per load
 
-The mod builds at most two new side hallways each time the outpost loads. Further pairs are logged as
-`skipped (prototype limit 2): ...` and connect on later loads, two at a time. A pair that fails to build does
-not use one of the two. Reopening an existing side hallway does not count either.
+The mod builds up to ten new side hallways each time the outpost loads. Further pairs are logged as
+`skipped (prototype limit 10): ...` and connect on later loads, up to ten at a time. A pair that fails to build
+does not use one of the ten. Reopening an existing side hallway does not count either.
 
 ### Doorways must line up within 4 px
 
-The builder lines up a parent link exactly, but leaves side doorways wherever the drag puts them. Without the C#
-part there is no snap, so move the module by hand until the near-miss line goes away.
+The builder lines up a parent link exactly, but leaves side doorways wherever you place or drag them. Without the
+C# part there is no snap, so move the module by hand until the near-miss line goes away.
 
 ### One drag axis
 
-A drag moves a module only along its attach axis, and the snap follows the same rule. An offset across that
-axis cannot be snapped.
-
-### Newly placed modules cannot snap
-
-The snap works only on modules already placed. A queued (pending) module does not snap, and the doorways it will
-attach to are not coloured on the builder map.
+Placing or dragging a module moves it only along its attach axis, and the snap follows the same rule. An offset
+across that axis cannot be snapped.
 
 ### No power link
 
@@ -64,11 +59,12 @@ doorways back exactly as they were.
 Run `omc_pairs`. If the pair is listed as a near miss, do what its reason says. If it is not listed at all,
 check that the doorways face each other, the modules are at most 600 px apart, the offset is at most 64 px, and
 neither doorway is in a parent link, at a docking port, or on a module with the `nomulticonnect` flag. If the
-pair is listed with no `[hallway present]` note, it may be waiting for a later load (two per load).
+pair is listed with no `[hallway present]` note, it may be waiting for a later load (up to ten per load).
 
 **The console says to move a module 17 px. How do I move it exactly?**
-With the C# part, drag it a little and let go near the right spot; it snaps if it is within 24 px along the drag
-axis. Without it, drag by hand and load again until the near-miss line goes away.
+With the C# part, drag it a little and let go near the right spot; a placed module snaps within 24 px along the
+drag axis, and a new or pending module snaps within 64 px. Without it, drag by hand and load again until the
+near-miss line goes away.
 
 **I moved a module. Where did my hallway go?**
 On the next load the mod checks every side hallway. If it no longer fits its pair, it is removed and, if the pair
@@ -80,16 +76,18 @@ No. Loose items, including things attached to the hallway's walls, are moved int
 in containers stay in them. Only the hallway's own fixtures are removed.
 
 **The builder shows green squares, but no hallway was built.**
-Green means the pair passes the rules. The hallway is built the next time the outpost loads, at most two per
-load. If the load logged `FAILED, left sealed: ...`, the build failed; copy the line into a bug report.
+Green means the pair passes the rules. The hallway is built on the load in which the module finishes (or the next
+load for already-placed modules), up to ten per load. If the load logged `FAILED, left sealed: ...`, the build
+failed; copy the line into a bug report.
 
 **I got wet walking through a side hallway door.**
 A hallway end a little short of its module leaves a sliver outside the rooms. The mod closes these seams on load
 and logs `closed a N px seam at <module>`. If it keeps happening, report it.
 
 **How do I see my side hallways?**
-With the C# part, the builder map shows each one as blue boxes and a blue strip. With or without it, `omc_pairs`
-lists `side hallway hull <ID>` for each side hallway room.
+With the C# part, the builder map shows existing side hallways as blue boxes and a blue strip, and planned side
+hallways for pending or previewed modules as green strips. With or without it, `omc_pairs` lists
+`side hallway hull <ID>` for each built side hallway room.
 
 **How do I turn the mod off?**
 Disable it in the Mods menu. Side hallways it already built are part of the saved outpost, and disabling the mod
@@ -97,7 +95,7 @@ does not remove them. For an outpost without them, load a backup made before you
 
 ## Troubleshooting
 
-1. No `loaded (v0.1.1)` line: check that LuaCs is installed and enabled. LuaCs runs Lua only once a game session
+1. No `loaded (v0.2.0)` line: check that LuaCs is installed and enabled. LuaCs runs Lua only once a game session
    starts, so the line does not show at the main menu.
 2. `patch FAILED`: the mod could not hook a game method. Report it with your game version.
 3. No `builder screen part loaded (C#)` line: check that CsForBarotrauma is installed, that C# scripting is on,

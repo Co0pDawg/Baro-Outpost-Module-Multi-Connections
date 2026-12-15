@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 (2026-12-15)
+
+- Newly built modules now connect to every lined-up neighbour on the same load in which they finish building (no
+  extra reload or move afterwards), and queued removals clean up their side hallways on that same load too.
+- Raised the per-load build cap from 2 to 10 new side hallways, so a module with several facing neighbours connects
+  to all of them in one load.
+- Builder map (optional C# part):
+  - Pending (waiting-to-be-built) modules and the placement preview now colour their doorway squares and facing
+    neighbours green (will connect) or red (near miss), updating live as you place or drag a pending module.
+  - Planned side hallways involving a pending or newly placed module are drawn as green hatched strips (existing
+    side hallways stay blue).
+  - Placing a new module or dragging a pending module snaps its hallway length up to 64 px along the drag axis
+    (including downwards), checked against the builder's own overlap, airlock and restricted-module checks. The
+    placement preview shows the snapped spot while hovering so clicking keeps what you see.
+  - Dragging a placed module can now snap to a pending neighbour, and pending modules attached to a dragged module
+    move with it during snap checks.
+
 ## 0.1.1 (2026-12-09)
 
 - Side hallways are now drawn on the outpost builder map: a blue hatched box at each side-linked doorway and a
