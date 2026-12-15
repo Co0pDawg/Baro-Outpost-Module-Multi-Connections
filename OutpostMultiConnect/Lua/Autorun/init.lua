@@ -1,35 +1,37 @@
--- Outpost Module Multi-Connections: PROTOTYPE.
+-- Outpost Module Multi-Connections.
 --
 -- In a Home & Harbor player outpost, every module links only to its parent; the lock pass
--- (OutpostGenerator.LockUnusedDoors) seals every other doorway. This prototype finds pairs of sealed doorways on
+-- (OutpostGenerator.LockUnusedDoors) seals every other doorway. This mod finds pairs of sealed doorways on
 -- different modules that face each other, line up within MAX_MISALIGN px and sit more than MIN_HULL_DISTANCE px
 -- apart, and builds the same hallway the game builds for a parent link, through the public vanilla
 -- OutpostGenerator.GenerateHallway.
 --
 -- Two hooks on public vanilla methods:
--- 1. After PlacedModule.InitializeLoadedModules. The DLC calls it only while loading a player outpost, inside the
---    Submarine constructor's entity-load callback, before the outpost has a physics body. Until then the outpost's
---    Position is zero, so world and local coordinates agree. GenerateHallway mixes the two (it centres the piece on
---    the gaps' local Position minus the hull's WorldPosition), so it places a hallway correctly only there, as the
---    DLC's own parent-link hallways are. This hook first removes every side hallway that no longer joins a pair
---    that passes the rules, or no longer fits it (a module moved or was removed), then builds the new hallways,
---    so a moved pair gets its hallway rebuilt where the pair is now. It closes a seam of up to MAX_HULL_GAP px
---    between a valid side hallway's hull and the module hulls at its ends (fit_hallway).
+-- 1. Before the Barotrauma.SubmarineBody constructor (Barotrauma.SubmarineBody(Submarine, bool)). Inside the
+--    Submarine constructor, this runs after PlacedModule.InitializeLoadedModules, missing parent hallways, finished
+--    module additions (ProcessAdditions), queued module removals, and centring, right before the physics body is
+--    created. Until then SubBody is nil and the outpost's Position is zero, so world and local coordinates agree.
+--    GenerateHallway mixes the two (it centres the piece on the gaps' local Position minus the hull's WorldPosition),
+--    so it places a hallway correctly only there, as the DLC's own parent-link hallways are. Hallways must also exist
+--    before SubmarineBody is built (it takes collision from hulls and walls). This hook first removes every side
+--    hallway that no longer joins a pair that passes the rules, or no longer fits it (a module moved or was removed),
+--    then builds the new hallways, so a newly finished module connects on its first load and a moved pair gets its
+--    hallway rebuilt where the pair is now. It closes a seam of up to MAX_HULL_GAP px between a valid side hallway's
+--    hull and the module hulls at its ends (fit_hallway).
 -- 2. Before OutpostGenerator.SetDevicesPlayerTeamInteractable(Submarine). The DLC calls it on every load of a
 --    player-owned outpost once the outpost is in place (after its lock pass, which it runs only when the outpost
---    changed) and when an outpost becomes player-owned. This hook removes the side hallways of modules the DLC
---    removed after hook 1, runs the map-load setup on the new hallways, closes and locks doorways left without a
---    partner, reopens every side hallway, relinks oxygen, aligns ladders and logs near misses. Running before that
---    method lets it make the new hallway's items usable by the player team, as for every other item.
+--    changed) and when an outpost becomes player-owned. This hook keeps a second stale check (in case anything
+--    removed a module after hook 1), runs the map-load setup on the new hallways, closes and locks doorways left
+--    without a partner, reopens every side hallway, relinks oxygen, aligns ladders and logs near misses. Running
+--    before that method lets it make the new hallway's items usable by the player team, as for every other item.
 -- State passes from hook 1 to hook 2 by entity ID only.
 --
 -- Every attempt snapshots both doorways first. If it fails, it removes what it added and restores the snapshot, so
 -- a failed pair stays exactly as it was.
 --
--- Prototype limits: builds at most MAX_PAIRS new hallways per load; single player only. No decompiled DLC code is
--- copied here.
+-- Limits: builds at most MAX_PAIRS new hallways per load; single player only. No decompiled DLC code is copied here.
 
-local MAX_PAIRS = 2               -- prototype cap on new hallways per load; raise once pairs are proven in game
+local MAX_PAIRS = 10              -- cap on new hallways per load (enough for a module with several neighbours)
 -- The builder itself places modules up to 2500 px apart with a hallway between; side links stay shorter.
 local MAX_HULL_DISTANCE = 600     -- px between the two modules' hull edges
 -- Vanilla MinTwoDoorHallwayLength: at or below it GenerateHallway stretches the modules' own hulls (or builds
@@ -848,7 +850,7 @@ local function build_pairs(found, try)
     for _, pair in ipairs(found) do
         if pair.hallway == nil and pair.orphan_gap == nil then
             if built >= MAX_PAIRS then
-                log("  skipped (prototype limit " .. MAX_PAIRS .. "): " .. describe(pair))
+                log("  skipped (limit " .. MAX_PAIRS .. "): " .. describe(pair))
             else
                 local ok, message = try(pair, "build")
                 if ok then built = built + 1 end
@@ -1190,10 +1192,10 @@ local function remove_cluster(view, cluster, ends)
 end
 
 -- On a load with every module's entities: remove each side hallway that no longer joins, or no longer fits, a pair
--- that passes the rules. Runs in load hook 1, inside the Submarine constructor (so removing a hull re-links
--- nothing), and again in hook 2 for modules the DLC removed after hook 1 (there Hull.Remove makes the game re-link
--- the outpost's items and gaps). Hook 2 seals the doorways left behind (finish_on_load). Adds the IDs of the removed
--- hallways' end doorways to lost and returns how many hallways it removed.
+-- that passes the rules. Runs in load hook 1, inside the Submarine constructor after finished additions and queued
+-- removals (so removing a hull re-links nothing), and again in hook 2 in case anything removed a module after hook 1
+-- (there Hull.Remove makes the game re-link the outpost's items and gaps). Hook 2 seals the doorways left behind
+-- (finish_on_load). Adds the IDs of the removed hallways' end doorways to lost and returns how many it removed.
 local function remove_stale_hallways(sub, lost)
     local view = outpost_view(sub)
     local accepted, near = find_pairs(view)
@@ -1304,13 +1306,10 @@ local built_this_load = {}
 -- End doorway IDs of the side hallways hook 1 removed this load, by outpost ID (set only when it removed one).
 local stale_removed_this_load = {}
 
--- The player outpost whose Submarine constructor is running: still loading, no physics body yet. While its body
--- is missing its Position is zero, so world and local coordinates agree (Submarine.Position).
-local function outpost_under_construction()
-    for sub in each(Submarine.Loaded) do
-        if sub.Loading and sub.SubBody == nil and is_player_outpost(sub) then return sub end
-    end
-    return nil
+-- True when sub is the player outpost whose Submarine constructor is running: still loading, no physics body yet.
+-- While its body is missing its Position is zero, so world and local coordinates agree (Submarine.Position).
+local function is_outpost_under_construction(sub)
+    return sub ~= nil and sub.Loading and sub.SubBody == nil and is_player_outpost(sub)
 end
 
 -- Modules whose entities are loaded: an entrance-only load initialises the first module alone.
@@ -1322,17 +1321,13 @@ local function loaded_module_count(sub)
     return n
 end
 
--- Load hook 1, after PlacedModule.InitializeLoadedModules inside the constructor: remove stale side hallways, close
--- the seams of the valid ones, then build the new hallways (closing each one's seams).
-local function build_on_load()
-    -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
-    if Game.IsMultiplayer then return end
-    local sub = outpost_under_construction()
-    if sub ~= nil then -- never let a stale record reach hook 2
-        built_this_load[sub.ID] = nil
-        stale_removed_this_load[sub.ID] = nil
-    end
-    if sub == nil or loaded_module_count(sub) < 2 then return end
+-- Load hook 1, before Barotrauma.SubmarineBody..ctor inside the Submarine constructor (after finished additions,
+-- queued removals and centring): remove stale side hallways, close the seams of the valid ones, then build the new
+-- hallways (closing each one's seams).
+local function build_on_load(sub)
+    built_this_load[sub.ID] = nil -- never let a stale record reach hook 2
+    stale_removed_this_load[sub.ID] = nil
+    if loaded_module_count(sub) < 2 then return end
     -- With a module not loaded, every side hallway at it would look stale.
     local lost, removed = {}, 0
     if loaded_module_count(sub) == count(sub.OutpostModules) then
@@ -1394,11 +1389,11 @@ end
 -- Load hook 2, before SetDevicesPlayerTeamInteractable once the outpost is in place: finish the hallways built in
 -- hook 1 (map-load setup; the constructor ran it only on the DLC's own entity list), reopen every side hallway (the
 -- DLC's lock pass may have sealed it), relink oxygen and align ladders for the new ones, and log near misses.
--- First it runs the stale check again (it only removes, never builds): the DLC applies queued module removals after
--- hook 1. After a stale removal in either hook it closes the door of each doorway left without a side hallway, then
--- runs the vanilla lock pass itself: the DLC runs it only on loads where the outpost changed, and a doorway left
--- without a partner must be sealed either way. It seals every doorway not in a parent link; the reopen below puts
--- each valid side pair back in use.
+-- Hook 1 already saw finished additions and applied removals, and hook 2 keeps a second stale check (it only removes,
+-- never builds) in case anything removed a module after hook 1. After a stale removal in either hook it closes the
+-- door of each doorway left without a side hallway, then runs the vanilla lock pass itself: the DLC runs it only on
+-- loads where the outpost changed, and a doorway left without a partner must be sealed either way. It seals every
+-- doorway not in a parent link; the reopen below puts each valid side pair back in use.
 local function finish_on_load(sub)
     if Game.IsMultiplayer then return end
     if not is_player_outpost(sub) or count(sub.OutpostModules) < 2 then return end
@@ -1527,12 +1522,22 @@ DockingPortStatic = LuaUserData.CreateStatic("Barotrauma.Items.Components.Dockin
 GapPosition = LuaUserData.CreateEnumTable("Barotrauma.OutpostModuleInfo+GapPosition")
 RectangleStatic = LuaUserData.CreateStatic("Microsoft.Xna.Framework.Rectangle", true)
 
+-- Cheap early exit for SubmarineBody..ctor, which runs for every submarine: no list types registered and no entity
+-- loop unless sub is the player outpost under construction.
+local function try_build_on_load(sub)
+    -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
+    if Game.IsMultiplayer then return end
+    if sub == nil then error("the new submarine was not passed to the load hook, no side hallways are built") end
+    if not is_outpost_under_construction(sub) then return end
+    with_real_lists(build_on_load, sub)
+end
+
 local ok_build, build_err = pcall(Hook.Patch, "OutpostMultiConnect.buildOnLoad",
-    "Barotrauma.PlacedModule", "InitializeLoadedModules",
-    function()
-        local ok, err = pcall(with_real_lists, build_on_load)
+    "Barotrauma.SubmarineBody", ".ctor", { "Barotrauma.Submarine", "System.Boolean" },
+    function(_, ptable)
+        local ok, err = pcall(try_build_on_load, ptable["sub"])
         if not ok then log("error: " .. tostring(err)) end
-    end, Hook.HookMethodType.After)
+    end, Hook.HookMethodType.Before)
 local ok_finish, finish_err = pcall(Hook.Patch, "OutpostMultiConnect.playerOutpostLoaded",
     "Barotrauma.OutpostGenerator", "SetDevicesPlayerTeamInteractable",
     function(_, ptable)
@@ -1540,7 +1545,7 @@ local ok_finish, finish_err = pcall(Hook.Patch, "OutpostMultiConnect.playerOutpo
         if not ok then log("error: " .. tostring(err)) end
     end, Hook.HookMethodType.Before)
 if ok_build and ok_finish then
-    log("loaded (v0.1.1)")
+    log("loaded (v0.2.0)")
 else
     log("patch FAILED: " .. tostring(ok_build and finish_err or build_err))
 end

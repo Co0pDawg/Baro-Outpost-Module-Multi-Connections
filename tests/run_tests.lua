@@ -394,8 +394,12 @@ LuaUserData = {
 }
 Hook = {
     HookMethodType = { Before = "Before", After = "After" },
-    Patch = function(id, class, method, fn, hook_type)
-        patches[#patches + 1] = { id = id, class = class, method = method, fn = fn, hook_type = hook_type }
+    Patch = function(id, class, method, a, b, c)
+        if type(a) == "table" then
+            patches[#patches + 1] = { id = id, class = class, method = method, params = a, fn = b, hook_type = c }
+        else
+            patches[#patches + 1] = { id = id, class = class, method = method, fn = a, hook_type = b }
+        end
     end,
 }
 Game = {
@@ -422,27 +426,34 @@ local function patch_for(method)
     end
     return nil
 end
-local build_hook, finish_hook = patch_for("InitializeLoadedModules"), patch_for("SetDevicesPlayerTeamInteractable")
+local build_hook, finish_hook = patch_for(".ctor"), patch_for("SetDevicesPlayerTeamInteractable")
 eq("two patches", #patches, 2)
-eq("build hook class", build_hook and build_hook.class, "Barotrauma.PlacedModule")
-eq("build hook runs after", build_hook and build_hook.hook_type, "After")
+eq("build hook class", build_hook and build_hook.class, "Barotrauma.SubmarineBody")
+eq("build hook method", build_hook and build_hook.method, ".ctor")
+eq("build hook param types", build_hook and build_hook.params and table.concat(build_hook.params, ","),
+    "Barotrauma.Submarine,System.Boolean")
+eq("build hook runs before", build_hook and build_hook.hook_type, "Before")
 eq("finish hook class", finish_hook and finish_hook.class, "Barotrauma.OutpostGenerator")
 eq("finish hook is a prefix", finish_hook and finish_hook.hook_type, "Before")
 
--- One outpost load: hook 1 inside the Submarine constructor (still loading, no body, at the origin), then hook 2
--- once the outpost is in place at `offset`. between() runs after construction, before hook 2 (the lock pass).
-local function load_outpost(sub, offset, between)
+-- One outpost load: hook 1 before SubmarineBody..ctor inside the Submarine constructor (still loading, no body, at
+-- the origin), then hook 2 once the outpost is in place at `offset`. between() runs after construction, before
+-- hook 2 (the lock pass). before_body() runs between InitializeLoadedModules and SubmarineBody..ctor (ProcessAdditions
+-- / ApplyPendingModuleRemovals).
+local function load_outpost(sub, offset, between, before_body)
     sub.Loading, sub.SubBody = true, nil
     Submarine.Loaded = List.new({ sub })
     world.offset = { x = 0, y = 0 }
-    build_hook.fn()
+    if before_body then before_body() end
+    local ret = build_hook.fn(nil, { sub = sub })
+    eq("build hook returns nothing", ret, nil)
     sub.Loading, sub.SubBody = false, {}
     if between then between() end
     world.offset = offset or { x = 5000, y = -3000 }
     finish_hook.fn(nil, { outpost = sub })
 end
 check("omc_pairs command added", commands["omc_pairs"] ~= nil)
-has("loaded line", logs_text(), "[OutpostMultiConnect] loaded (v0.1.1)")
+has("loaded line", logs_text(), "[OutpostMultiConnect] loaded (v0.2.0)")
 check("list types not left registered at load",
     not world.registered["System.Collections.Generic.List`1[[Barotrauma.PlacedModule, Barotrauma]]"]
     and not world.registered["System.Collections.Generic.List`1[[Barotrauma.MapEntity, Barotrauma]]"])
@@ -689,7 +700,8 @@ do
         return pair
     end
     local found = { fake(10), fake(20), fake(30), fake(40, { hallway = { [1] = true } }), fake(50),
-        fake(60, { orphan_gap = 60 }), fake(70) }
+        fake(60, { orphan_gap = 60 }), fake(70), fake(80), fake(90), fake(100), fake(110), fake(120), fake(130),
+        fake(140), fake(150) }
     local tried = {}
     local function try(pair, kind)
         table.insert(tried, kind .. " " .. pair.a.gap.ID)
@@ -697,17 +709,18 @@ do
         return true, kind == "reopen" and "reopened (hallway already there)" or "hallway built (1 entities)"
     end
     local built = api.build_pairs(found, try)
-    eq("cap: builds counted", built, 2)
-    eq("cap: build order", table.concat(tried, ","), "build 10,build 20,build 30")
+    eq("cap: builds counted", built, 10)
+    eq("cap: build order", table.concat(tried, ","),
+        "build 10,build 20,build 30,build 50,build 70,build 80,build 90,build 100,build 110,build 120,build 130")
     tried = {}
     api.reopen_pairs(found, try)
     eq("cap: reopen only the hallway pair", table.concat(tried, ","), "reopen 40")
     local text = logs_text()
     has("cap: failure logged", text, "FAILED, left sealed: stub")
     has("cap: orphan logged", text, "orphan hallway at gap 60")
-    has("cap: later pair skipped", text, "skipped (prototype limit 2)")
+    has("cap: later pair skipped", text, "skipped (limit 10)")
     check("cap: orphan not attempted", not table.concat(tried, ","):find("60", 1, true))
-    eq("cap: MAX_PAIRS", api.MAX_PAIRS, 2)
+    eq("cap: MAX_PAIRS", api.MAX_PAIRS, 10)
 end
 
 -- Attempts on stub entities ------------------------------------------------------------------------------------
@@ -1017,12 +1030,91 @@ do -- Hook 1 ignores an outpost that is not under construction, and an entrance-
     world.generate = function() error("must not build") end
     w.sub.Loading, w.sub.SubBody = false, {}
     Submarine.Loaded = List.new({ w.sub })
-    build_hook.fn()
+    build_hook.fn(nil, { sub = w.sub })
     eq("hook 1: outpost in place: no build", world.calls.generate, 0)
+    eq("hook 1: outpost in place: no list types registered", #world.unregistered, 0)
     w.crew.Entities = List.new()
     w.sub.Loading, w.sub.SubBody = true, nil
-    build_hook.fn()
+    build_hook.fn(nil, { sub = w.sub })
     eq("hook 1: entrance-only: no build", world.calls.generate, 0)
+end
+
+do -- Hook 1 on another submarine (not a player outpost): early exit, no list types registered, no logs.
+    new_world()
+    local other_sub = { ID = 99, Loading = true, SubBody = nil, Info = { DisplayName = "Dugong" } }
+    world.generate = function() error("must not build") end
+    build_hook.fn(nil, { sub = other_sub })
+    eq("other sub: no build", world.calls.generate, 0)
+    eq("other sub: no list types registered", #world.unregistered, 0)
+    eq("other sub: no log", #world.logs, 0)
+end
+
+do -- A module added between InitializeLoadedModules and SubmarineBody..ctor (ProcessAdditions) gets its hallway
+   -- on that same load.
+    new_world()
+    local f_hull, f_gap = hull(FARMING_HULL), gap(FARMING_GAP)
+    local farming = module(7, "FarmingModule_01", { f_hull, f_gap })
+    local sub = outpost({ farming })
+    local c_hull, c_gap
+    world.generate = function(child)
+        return vanilla_like_hallway(9720, f_hull, c_hull, true)(child)
+    end
+    load_outpost(sub, { x = 5000, y = -3000 }, nil, function()
+        -- ProcessAdditions adds CrewModule_02 before SubmarineBody..ctor runs.
+        c_hull, c_gap = hull(CREW_HULL), gap(CREW_GAP)
+        local crew = module(5, "CrewModule_02", { c_hull, c_gap })
+        sub.OutpostModules:Add(crew)
+    end)
+    local text = logs_text()
+    eq("added before body ctor: GenerateHallway once", world.calls.generate, 1)
+    has("added before body ctor: built on same load", text, "hallway built (1 entities)")
+    has("added before body ctor: reopened in hook 2", text, "reopened (hallway already there)")
+    local hall
+    for _, entity in ipairs(world.entities) do if entity.ID == 9720 then hall = entity end end
+    check("added before body ctor: both gaps link hallway", hall and f_gap.linkedTo:Contains(hall)
+        and c_gap.linkedTo:Contains(hall))
+end
+
+do -- The load hook says so when it gets no submarine (the game renamed the constructor's parameter), except in
+   -- multiplayer, where it does nothing anyway.
+    new_world()
+    build_hook.fn(nil, {})
+    has("load hook without a sub: logged", logs_text(), "error: ")
+    has("load hook without a sub: why", logs_text(), "no side hallways are built")
+    new_world()
+    Game.IsMultiplayer = true
+    build_hook.fn(nil, {})
+    Game.IsMultiplayer = false
+    eq("load hook without a sub, multiplayer: no log", logs_text(), "")
+end
+
+do -- A module removed between InitializeLoadedModules and SubmarineBody..ctor (ApplyPendingModuleRemovals) has its
+   -- side hallway removed on that same load in hook 1 while still loading.
+    new_world()
+    local f_hull, f_gap = hull(FARMING_HULL), gap(FARMING_GAP)
+    local c_hull, c_gap = hull(CREW_HULL), gap(CREW_GAP)
+    local a_hull, a_gap = hull(ADMIN_HULL), gap(ADMIN_GAP)
+    local f_door = door_in(f_gap, { Stuck = 0, NonInteractable = false })
+    f_door.IsOpen, f_door.panel.TemporarilyLocked = true, false
+    local farming = module(7, "FarmingModule_01", { f_hull, f_gap, f_door.Item })
+    local crew = module(5, "CrewModule_02", { c_hull, c_gap })
+    local admin = module(3, "AdminModule_02L", { a_hull, a_gap })
+    local fc_hall = hull({ 9730, 368, 830, 528, 1020 })
+    local sub = outpost({ farming, crew, admin })
+    world.generate = function() error("must not build") end
+    load_outpost(sub, nil, nil, function()
+        -- ApplyPendingModuleRemovals removes Crew before SubmarineBody..ctor runs.
+        c_hull:Remove()
+        c_gap:Remove()
+        sub.OutpostModules = List.new({ farming, admin })
+    end)
+    local text = logs_text()
+    has("removed before body ctor: stale logged", text,
+        "removed stale side hallway (no doorway at the other end) between FarmingModule_01 and nothing")
+    check("removed before body ctor: hallway removed", fc_hall.Removed)
+    eq("removed before body ctor: removed while loading (hook 1)", world.removed_unloaded, nil)
+    eq("removed before body ctor: Farming door closed", f_door.IsOpen, false)
+    eq("removed before body ctor: Farming door sealed", f_door.Stuck, 100)
 end
 
 do -- In multiplayer both hooks do nothing.
@@ -1446,14 +1538,14 @@ do -- G1 boundary: Crew moved closer: 2 px of overlap is kept, 3 px is rebuilt.
     check("3 px overlap: old hallway gone", w.fc_hall.Removed)
 end
 
-do -- S1: Crew removed by the DLC after hook 1 (queued removals are applied then): hook 1 still sees the pair, hook 2
+do -- S1: Crew removed by something after hook 1 (the hook 2 safety net): hook 1 still sees the pair, hook 2
    -- of the same load removes the hallway, closes and seals Farming's door, and touches nothing else.
     local w = save_outpost()
     local f_door = door_in(w.f_gap, { Stuck = 0, NonInteractable = false })
     f_door.IsOpen, f_door.panel.TemporarilyLocked = true, false
     w.farming.Entities:Add(f_door.Item)
     world.generate = function() error("must not build") end
-    load_outpost(w.sub, nil, function() -- the DLC applies the queued removal of Crew
+    load_outpost(w.sub, nil, function() -- Crew goes between the two hooks
         w.c_hull:Remove()
         w.c_gap:Remove()
         w.sub.OutpostModules = List.new({ w.farming, w.admin, w.medical })
