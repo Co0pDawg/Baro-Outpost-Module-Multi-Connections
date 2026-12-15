@@ -94,5 +94,5 @@ parent link is not affected.
 
 ## Source
 
-Written from: `OutpostMultiConnect/Lua/Autorun/init.lua`, `README.md`, `TESTING.md`. The door setting's name:
+Written from: `OutpostMultiConnect/Lua/Autorun/init.lua`, `docs/reference.md`, `TESTING.md`. The door setting's name:
 Barotrauma game files.

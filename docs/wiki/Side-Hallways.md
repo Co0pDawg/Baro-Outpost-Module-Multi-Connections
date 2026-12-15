@@ -162,4 +162,4 @@ changes, so those items are not dropped where the hallway was. Empty it, then lo
 
 ## Source
 
-Written from: `OutpostMultiConnect/Lua/Autorun/init.lua`, `README.md`, `TESTING.md`, `CHANGELOG.md`.
+Written from: `OutpostMultiConnect/Lua/Autorun/init.lua`, `docs/reference.md`, `TESTING.md`, `CHANGELOG.md`.
