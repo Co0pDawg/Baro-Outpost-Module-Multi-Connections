@@ -39,5 +39,5 @@ This wiki is for players. It covers version 0.1.1.
 
 ## Source
 
-Written from: `README.md`, `CHANGELOG.md`, `TESTING.md`, `OutpostMultiConnect/Lua/Autorun/init.lua`,
+Written from: `docs/reference.md`, `CHANGELOG.md`, `TESTING.md`, `OutpostMultiConnect/Lua/Autorun/init.lua`,
 `OutpostMultiConnect/CSharp/Client/Plugin.cs`, `OutpostMultiConnect/filelist.xml`.
