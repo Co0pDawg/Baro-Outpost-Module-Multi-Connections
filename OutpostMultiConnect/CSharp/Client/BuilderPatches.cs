@@ -83,7 +83,7 @@ namespace OutpostMultiConnect
             new Dictionary<GUIComponent, SavedAppearance>();
         static readonly Dictionary<GUIComponent, SavedAppearance> ghostVanillaAppearances =
             new Dictionary<GUIComponent, SavedAppearance>();
-        static GUIComponent ghostElementTracked;
+        static GUIComponent ghostElementTracked, ghostHighlightTracked;
         static bool liveActive, liveIsGhost;
         static string liveKey;
         static bool cachedGhostHasSnap;
@@ -313,7 +313,7 @@ namespace OutpostMultiConnect
             vanillaAppearances.Clear();
             restingAppearances.Clear();
             ghostVanillaAppearances.Clear();
-            ghostElementTracked = null;
+            ghostElementTracked = ghostHighlightTracked = null;
             liveActive = false;
             liveKey = null;
             hoverDecision = null;
@@ -1018,6 +1018,17 @@ namespace OutpostMultiConnect
             object movingPending = uiMovingPendingModule.GetValue(ui);
 
             bool ghostActive = ghostHighlight != null && ghostElement != null && ghostElement.Visible && selectedPrefab != null;
+            if (!ReferenceEquals(ghostHighlight, ghostHighlightTracked))
+            {
+                // On the frame the ghost attaches to a doorway the builder has only picked the doorway: the ghost is
+                // still at the mouse, so nothing can be read from it until the next frame.
+                ghostHighlightTracked = ghostHighlight;
+                if (ghostActive)
+                {
+                    if (liveActive) RestoreRestingState();
+                    return;
+                }
+            }
             if (ghostActive)
             {
                 UpdateLiveGhost(ui, gapElements, ghostHighlight, ghostElement, selectedPrefab);

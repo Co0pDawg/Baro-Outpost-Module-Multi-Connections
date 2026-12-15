@@ -774,15 +774,15 @@ static class Program
             Eq("shrink Bottom to nothing: hallway gone", left, 0);
         }
 
-        { // The preview's length from screen offsets (y down) on all four sides, held to 0..2500 outwards.
+        { // The preview's length from screen offsets (y down) on all four sides, never inwards.
             Eq("ghost length Right", PairRules.GhostHallwayLength(1, 25, 7, 0.1), 250.0);
             Eq("ghost length Left", PairRules.GhostHallwayLength(2, -25, 7, 0.1), -250.0);
             Eq("ghost length Top (up on the screen)", PairRules.GhostHallwayLength(4, 7, -25, 0.1), 250.0);
             Eq("ghost length Bottom (down on the screen)", PairRules.GhostHallwayLength(8, 7, 25, 0.1), -250.0);
             Eq("ghost length Right: not inwards", PairRules.GhostHallwayLength(1, -5, 0, 0.1), 0.0);
             Eq("ghost length Bottom: not inwards", PairRules.GhostHallwayLength(8, 0, -5, 0.1), 0.0);
-            Eq("ghost length Top: at most 2500", PairRules.GhostHallwayLength(4, 0, -300, 0.1), 2500.0);
-            Eq("ghost length Left: at most 2500", PairRules.GhostHallwayLength(2, -300, 0, 0.1), -2500.0);
+            Eq("ghost length Top: over 2500 as the builder has it", PairRules.GhostHallwayLength(4, 0, -300, 0.1), 3000.0);
+            Eq("ghost length Left: over 2500 as the builder has it", PairRules.GhostHallwayLength(2, -300, 0, 0.1), -3000.0);
 
             // A snap right and up shows right and up on the screen.
             Eq("screen shift", PairRules.ScreenShift(40, 60, 0.1), (4, -6));

@@ -676,13 +676,12 @@ namespace OutpostMultiConnect
             IsHallwayLengthValid(OutwardHallwayLength(sideToAttachTo, signedLength));
 
         // Builder only: the signed HallwayLength of the placement ghost, from the screen offset (y down) of its
-        // attached doorway from the parent doorway, held to what the builder allows on that side.
+        // attached doorway from the parent doorway, never inwards. It can be over MAX_HALLWAY_LENGTH: zoomed far out, the
+        // builder lets the mouse go further than that.
         public static double GhostHallwayLength(int sideToAttachTo, double screenDx, double screenDy, double scale)
         {
             double length = (sideToAttachTo == 1 || sideToAttachTo == 2 ? screenDx : -screenDy) / scale;
-            return sideToAttachTo == 1 || sideToAttachTo == 4
-                ? Math.Clamp(length, 0.0, MAX_HALLWAY_LENGTH)
-                : Math.Clamp(length, -MAX_HALLWAY_LENGTH, 0.0);
+            return sideToAttachTo == 1 || sideToAttachTo == 4 ? Math.Max(length, 0.0) : Math.Min(length, 0.0);
         }
 
         // Builder only: a move in the outpost (y up) as a move on the screen (y down), in whole pixels.
