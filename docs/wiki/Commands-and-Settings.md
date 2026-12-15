@@ -45,7 +45,7 @@ it if a bug report asks for it.
 | `N candidate pair(s) in <outpost>` | How many pairs pass the rules on this load. |
 | `<pair>: hallway built (N entities)` | A new side hallway was built. |
 | `<pair>: reopened (hallway already there)` | An existing side hallway was opened again after the game's lock pass. |
-| `skipped (prototype limit 10): <pair>` | Ten hallways were already built this load. This pair connects on a later load. |
+| `skipped (limit 10): <pair>` | Ten hallways were already built this load. This pair connects on a later load. |
 | `<pair>: orphan hallway at gap N, left sealed` | Only one doorway of the pair opens onto a side hallway. |
 | `near miss: <pair>: <reason>` | A facing pair that breaks a rule, and what to move. See [Side hallways](Side-Hallways.md). |
 | `closed a N px seam at <module>` | A hallway end was 0.5 to 2 px short of its module and was grown to meet it. |

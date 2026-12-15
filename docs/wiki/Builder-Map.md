@@ -47,6 +47,8 @@ A few details:
   drag it, and stay clipped to the map when you pan or zoom.
 - A pair with a hallway at only one of its doorways is green too: that hallway is removed on the next load and
   the pair gets a new one.
+- A module queued for removal is treated as already gone: its doorways get no mod colours or strips, and nothing
+  snaps to it.
 
 ## Snap on placement and release
 
@@ -54,7 +56,8 @@ When you let go of a dragged placed module, the mod looks for a side doorway on 
 module (placed or pending) and is up to 24 px off. When you place a new module or drag a pending (waiting-to-be-built)
 module, the snap range is 64 px (any red near-miss square that is off only along the drag axis), and downward snaps
 are allowed because the mod re-runs the builder's own placement checks on the snapped spot. While hovering a new
-module, the preview itself shifts to the snapped spot so clicking keeps what you see.
+module, the preview itself shifts to the snapped spot so clicking keeps what you see. If the preview shows no snap,
+the click does not snap either.
 
 When a snap applies, it moves the module so the two doorways line up at 0 px, as the builder does for a parent
 link. The console logs once per click or release (never per frame):
@@ -89,6 +92,10 @@ The console says why, as `no snap for <module>: <reason>`:
 | `lining up with <module> would overlap another module` | The snap would push the module into another one. |
 | `lining up with <module> would place it below the airlock` | A new/pending module snap failed the builder's airlock check. |
 | `lining up with <module> is blocked by a restricted module` | A new/pending module snap failed the builder's restricted-module check (such as above the rocket bay). |
+| `the builder did not allow the spot in the preview` | The preview was red when you clicked. |
+| `the placement preview is not working` | The live preview is off (see below), so the click leaves the module where the builder put it. |
+| `its doorways could not be read` | The new module was left out of the colours and snaps. An earlier line says why. |
+| `the map's scale could not be read` | The builder screen could not be read. |
 | `builder screen or parent link not found` | The module has no parent link, or the builder screen could not be read. |
 | `the builder's list of moved modules is not ready` | The mod could not read which modules the drag moved. |
 
@@ -109,6 +116,7 @@ The C# part finds the builder screen by name. If a DLC update renames something,
 - `pending module colours and strips: off (a Home & Harbor name above is missing)`
 - `live placement colours: off (a Home & Harbor name above is missing)`, or
   `live placement colours: off (they need doorway colours and pending module geometry)`
+- `leaving out modules queued for removal: off (a Home & Harbor name above is missing)`
 - `snap on placement: off (a Home & Harbor name above is missing)`
 - `snap for pending modules: off (a Home & Harbor name above is missing)`
 
@@ -121,8 +129,10 @@ An error inside the builder turns off that one feature for the rest of the sessi
 `snap error, snapping off for this session: ...`, `doorway marker error, doorway colours off for this session: ...`,
 `side hallway strip error, strips off for this session: ...`, `live placement error, live placement colours off for
 this session: ...`, `placement snap error, placement snap off for this session: ...` or `pending snap error,
-pending snap off for this session: ...`. A new module whose file cannot be read is left out on its own
-(`new module left out of the colours and snaps, could not read <module>: ...`); everything else keeps working.
+pending snap off for this session: ...`. If new or pending modules caused the error, only their colours and snaps go
+off (`new module error, new module colours and snaps off for this session: ...`). A single new module that cannot be
+read is left out on its own (`new module left out of the colours and snaps: <module>: ...`); everything else keeps
+working.
 
 ## Source
 

@@ -9,12 +9,12 @@ Version 0.2.0 is an early release. These are its limits, and answers to the ques
 In multiplayer the mod builds no side hallways. It loads and logs `loaded (v0.2.0)`, and when the outpost loads it
 lists no candidate pairs and no near misses. Each client would build its own hallway with its own entity IDs,
 and multiplayer is not designed yet. If the C# part is on, the builder map may still show green and red squares
-in multiplayer; nothing is built from them.
+and green planned strips in multiplayer; nothing is built from them.
 
 ### Ten new hallways per load
 
 The mod builds up to ten new side hallways each time the outpost loads. Further pairs are logged as
-`skipped (prototype limit 10): ...` and connect on later loads, up to ten at a time. A pair that fails to build
+`skipped (limit 10): ...` and connect on later loads, up to ten at a time. A pair that fails to build
 does not use one of the ten. Reopening an existing side hallway does not count either.
 
 ### Doorways must line up within 4 px

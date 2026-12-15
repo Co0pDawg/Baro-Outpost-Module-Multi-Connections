@@ -16,14 +16,12 @@ namespace OutpostMultiConnect
         public readonly int GapId;
         public readonly Box Rect;
         public readonly bool Horizontal;
-        public readonly int Position;
 
-        public PrefabGap(int gapId, Box rect, bool horizontal, int position)
+        public PrefabGap(int gapId, Box rect, bool horizontal)
         {
             GapId = gapId;
             Rect = rect;
             Horizontal = horizontal;
-            Position = position;
         }
     }
 
@@ -32,7 +30,6 @@ namespace OutpostMultiConnect
         public int GapId;
         public Box Rect;
         public bool Horizontal;
-        public int Position;
         public DoorRec Door;
     }
 
@@ -48,7 +45,7 @@ namespace OutpostMultiConnect
     public sealed class RawXmlGeometry
     {
         public List<Box> Hulls = new List<Box>();
-        public Dictionary<int, (Box Rect, bool Horizontal)> Gaps = new Dictionary<int, (Box, bool)>();
+        public Dictionary<int, Box> Gaps = new Dictionary<int, Box>();
         public Dictionary<int, DoorRec> DoorsByGapId = new Dictionary<int, DoorRec>();
         public List<Box> Docks = new List<Box>();
     }
@@ -121,8 +118,7 @@ namespace OutpostMultiConnect
                     if (int.TryParse(Attr(el, "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
                         && TryParseRect(Attr(el, "rect"), out Box rect))
                     {
-                        bool horizontal = ParseBool(Attr(el, "horizontal"), rect.R - rect.L < rect.T - rect.B);
-                        raw.Gaps[id] = (rect, horizontal);
+                        raw.Gaps[id] = rect;
                     }
                 }
                 else if (string.Equals(kind, "Item", StringComparison.OrdinalIgnoreCase))
@@ -155,7 +151,8 @@ namespace OutpostMultiConnect
         }
 
         // Reads prefab geometry once from OutpostInfo.SubmarineElement and shifts XML rects into GapPositionInfo.Rect
-        // coordinates by comparing one prefabGaps entry with the XML Gap of the same GapId.
+        // coordinates by comparing one prefabGaps entry with the XML Gap of the same GapId. Null when the XML has no
+        // hulls or none of those gaps, since nothing could be placed correctly from it.
         public static PrefabData Read(XElement submarineElement, IReadOnlyList<PrefabGap> prefabGaps, string name,
             IEnumerable<string> flags, Func<string, bool> isDockingPortItem = null)
         {
@@ -165,43 +162,42 @@ namespace OutpostMultiConnect
                 Flags = flags != null ? flags.Where(f => !string.IsNullOrEmpty(f)).ToList() : new List<string>(),
             };
             RawXmlGeometry raw = ReadRawXml(submarineElement, isDockingPortItem);
+            bool matched = false;
             double shiftX = 0, shiftY = 0;
             if (prefabGaps != null)
             {
                 foreach (PrefabGap g in prefabGaps)
                 {
-                    if (raw.Gaps.TryGetValue(g.GapId, out var xmlGap))
+                    if (raw.Gaps.TryGetValue(g.GapId, out Box xmlGap))
                     {
-                        shiftX = g.Rect.L - xmlGap.Rect.L;
-                        shiftY = g.Rect.T - xmlGap.Rect.T;
+                        shiftX = g.Rect.L - xmlGap.L;
+                        shiftY = g.Rect.T - xmlGap.T;
+                        matched = true;
                         break;
                     }
                 }
             }
+            if (!matched || raw.Hulls.Count == 0) return null;
             foreach (Box h in raw.Hulls) data.Hulls.Add(Shift(h, shiftX, shiftY));
             foreach (Box d in raw.Docks) data.Docks.Add(Shift(d, shiftX, shiftY));
-            if (prefabGaps != null)
+            foreach (PrefabGap g in prefabGaps)
             {
-                foreach (PrefabGap g in prefabGaps)
+                DoorRec door = null;
+                if (raw.DoorsByGapId.TryGetValue(g.GapId, out DoorRec xmlDoor))
                 {
-                    DoorRec door = null;
-                    if (raw.DoorsByGapId.TryGetValue(g.GapId, out DoorRec xmlDoor))
+                    door = new DoorRec
                     {
-                        door = new DoorRec
-                        {
-                            UseBetweenModules = xmlDoor.UseBetweenModules,
-                            ItemRect = Shift(xmlDoor.ItemRect, shiftX, shiftY),
-                        };
-                    }
-                    data.Doorways.Add(new PrefabDoorway
-                    {
-                        GapId = g.GapId,
-                        Rect = g.Rect,
-                        Horizontal = g.Horizontal,
-                        Position = g.Position,
-                        Door = door,
-                    });
+                        UseBetweenModules = xmlDoor.UseBetweenModules,
+                        ItemRect = Shift(xmlDoor.ItemRect, shiftX, shiftY),
+                    };
                 }
+                data.Doorways.Add(new PrefabDoorway
+                {
+                    GapId = g.GapId,
+                    Rect = g.Rect,
+                    Horizontal = g.Horizontal,
+                    Door = door,
+                });
             }
             return data;
         }
@@ -274,7 +270,7 @@ namespace OutpostMultiConnect
             double outward = PairRules.OutwardHallwayLength(sideToAttachTo, hallwayLength);
             if (outward > 0.001 && attachedEnt != null)
             {
-                Box cHull = PairRules.NearestTouchingHull(worldHulls, attachedEnt.Rect, out _) ?? attachedEnt.Rect;
+                Box cHull = PairRules.NearestTouchingHull(worldHulls, attachedEnt.Rect) ?? attachedEnt.Rect;
                 Box pHull = parentHullBox ?? targetGapBox;
                 Box? hallBox = ParentHallwayBox(sideToAttachTo, pHull, cHull, targetGapBox, attachedEnt.Rect);
                 if (hallBox.HasValue)

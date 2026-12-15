@@ -69,7 +69,7 @@ across the passage is within 1 px of the centre between the two doorways. Otherw
 `(no doorway at the other end) between FarmingModule_01 and nothing` after the Crew module was removed, or
 `(offset 20 px: move MedicalModule_02 20 px left) between AdminModule_02L and MedicalModule_02`. A pair that
 still connects then gets a new hallway where it is now, as any new pair does, so a pair snapped from 3 px to 0 px
-gets a lined-up hallway unless the old one is already within 1 px. Because the first check now runs after queued
+gets a lined-up hallway unless the old one is already within 1 px. Because the first check runs after queued
 module removals are applied, a removed module's hallway goes in the same load (and a second remove-only check once
 the outpost is in place stays as a safety net). A doorway left without a partner is closed and sealed: on a load that
 removed a hallway the mod closes its door and runs the game's own lock pass (`OutpostGenerator.LockUnusedDoors`)

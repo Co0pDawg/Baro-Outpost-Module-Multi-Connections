@@ -1,7 +1,7 @@
--- Outpost Module Multi-Connections: PROTOTYPE.
+-- Outpost Module Multi-Connections.
 --
 -- In a Home & Harbor player outpost, every module links only to its parent; the lock pass
--- (OutpostGenerator.LockUnusedDoors) seals every other doorway. This prototype finds pairs of sealed doorways on
+-- (OutpostGenerator.LockUnusedDoors) seals every other doorway. This mod finds pairs of sealed doorways on
 -- different modules that face each other, line up within MAX_MISALIGN px and sit more than MIN_HULL_DISTANCE px
 -- apart, and builds the same hallway the game builds for a parent link, through the public vanilla
 -- OutpostGenerator.GenerateHallway.
@@ -850,7 +850,7 @@ local function build_pairs(found, try)
     for _, pair in ipairs(found) do
         if pair.hallway == nil and pair.orphan_gap == nil then
             if built >= MAX_PAIRS then
-                log("  skipped (prototype limit " .. MAX_PAIRS .. "): " .. describe(pair))
+                log("  skipped (limit " .. MAX_PAIRS .. "): " .. describe(pair))
             else
                 local ok, message = try(pair, "build")
                 if ok then built = built + 1 end
@@ -1325,8 +1325,6 @@ end
 -- queued removals and centring): remove stale side hallways, close the seams of the valid ones, then build the new
 -- hallways (closing each one's seams).
 local function build_on_load(sub)
-    -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
-    if Game.IsMultiplayer or not is_outpost_under_construction(sub) then return end
     built_this_load[sub.ID] = nil -- never let a stale record reach hook 2
     stale_removed_this_load[sub.ID] = nil
     if loaded_module_count(sub) < 2 then return end
@@ -1527,7 +1525,10 @@ RectangleStatic = LuaUserData.CreateStatic("Microsoft.Xna.Framework.Rectangle", 
 -- Cheap early exit for SubmarineBody..ctor, which runs for every submarine: no list types registered and no entity
 -- loop unless sub is the player outpost under construction.
 local function try_build_on_load(sub)
-    if Game.IsMultiplayer or not is_outpost_under_construction(sub) then return end
+    -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
+    if Game.IsMultiplayer then return end
+    if sub == nil then error("the new submarine was not passed to the load hook, no side hallways are built") end
+    if not is_outpost_under_construction(sub) then return end
     with_real_lists(build_on_load, sub)
 end
 

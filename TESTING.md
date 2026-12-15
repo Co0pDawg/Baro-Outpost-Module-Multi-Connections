@@ -9,7 +9,8 @@ as `# pass/fail note`. Console lines start with `[OutpostMultiConnect]`; the log
 are named by module (`FarmingModule_01 (module 7, gap N)`); the gap IDs in game differ from the IDs in the save.
 
 Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6 → 8, 7 → 9, 8 → 13, 9 → 15,
-10 → 16, 11 → 17, 12 → 18; 3, 5, 10, 11, 12 and 14 are new; 26 to 30 cover initial placement and pending modules.
+10 → 16, 11 → 17, 12 → 18; 3, 5, 10, 11, 12 and 14 are new; 26 to 35 cover initial placement and pending modules.
+Checks 28 to 30 test the Lua part and work without C# too.
 
 0. Load the campaign (LuaCs runs Lua only once a game session starts, not at the main menu): the console shows
    `[OutpostMultiConnect] loaded (v0.2.0)`.
@@ -69,7 +70,7 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
     nothing and logs no candidate pairs.
 15. Anything odd in the console (errors, `FAILED`, `RESTORE FAILED`, `failed:` lines, red text): paste the lines.
 
-## Modded modules (after the prototype passes)
+## Modded modules (after the checks above pass)
 
 16. A modded module with a different size or gap layout (a Workshop Home & Harbor module pack, or a local
     test copy of a vanilla module that is never published), placed next to another module with facing
@@ -106,10 +107,10 @@ line.
     new module still works on the usual orange squares; the blue boxes are not placement targets. Green and red
     squares keep their meaning (will connect, near miss).
 23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.2.0)` still
-    shows and checks 1 to 4 still pass; the builder shows no mod doorway colours, no blue/green side-hallway strips
+    shows and checks 1 to 4 and 28 still pass (for 28, place the module lined up by eye); the builder shows no mod doorway colours, no blue/green side-hallway strips
     and no snap (the builder's own green module outlines still show).
 24. DLC update safety: after a Home & Harbor update, load once with the console open. Each renamed DLC name gives one
-    `not found in Home & Harbor: <name>` line and a `<feature>: off` line, the game does not crash, and the builder still
+    `not found in Home & Harbor: <name>` line and one or more `<feature>: off` lines, the game does not crash, and the builder still
     works as vanilla. A later error inside the builder logs one `... off for this session` line and nothing more.
 25. Snap a connected pair: drag the Medical module a little sideways and let go near Admin (their side hallway is
     there, 3 px off). It snaps, and the console logs `snapped MedicalModule_02 3 px left to line up with AdminModule_02L
@@ -117,9 +118,11 @@ line.
     pair `[hallway present]` at `offset 0 px`, and the hallway opens at both ends. If the old hallway was more than
     1 px off the new centre, the load logs `removed stale side hallway (off the doorways' centre by N px)` and
     `hallway built`; snapping Medical 3 px left leaves the save's Admin/Medical hallway 1 px off, so it stays.
-26. Place a new module beside a neighbour: choose a purchasable module and hover it on a parent doorway beside a
-    neighbouring module with a facing doorway. As you move the ghost along the attach axis and come within 64 px of
-    lining up, the ghost jumps to the lined-up spot, both facing doorway squares turn green and a green hatched strip
+26. Place a new module beside a neighbour: choose a purchasable module and hover it on a free doorway so that it sits
+    above, below or beside another module whose doorway faces one of its own (for example on a side door of a module
+    that has another module with a bottom hatch above that side). Move the mouse slowly along the attach axis, away
+    from the parent and back. When the two facing doorways are nearly lined up (within 64 px, about the width of half
+    a hatch), the ghost jumps to the lined-up spot, both facing doorway squares turn green and a green hatched strip
     joins them. A square turns red, with the reason as its tooltip, only where the snap cannot help: the doorways
     are off across the attach axis, or lining up is not allowed there. Move away so the ghost detaches:
     the resting doorway colours return. Click to place while snapped: the console logs one `snapped ...` line, the
@@ -127,23 +130,39 @@ line.
     the green planned strip stays drawn, and the attached parent doorway keeps its usual colour.
 27. Drag a pending module: drag the pending module from check 26 along its attach axis. While dragging, its doorway
     squares and facing neighbour squares recolour live (green when aligned, red with tooltip on near miss, normal
-    when moved away) and the green planned strip follows. Let go within 64 px of a facing doorway (including a
-    downward snap on a vertical parent link): it snaps, the console logs one `snapped ...` line, the pending square
+    when moved away) and the green planned strip follows. Let go nearly lined up with a facing doorway: it snaps, the console logs one `snapped ...` line, the pending square
     moves to the snapped spot, and resting colours and green strip refresh. Drag it into an invalid overlapping spot
-    and release: it snaps back to its previous position and the resting colours return.
-28. First-load build: finish construction of the newly placed module from check 26/27 (advance a round / travel and
-    return so the module finishes building). On that very first load (no extra reload, no move afterwards), the
+    and release: it snaps back to its previous position and the resting colours return. Repeat with a module placed on
+    a top or bottom hatch, letting go a little above the lined-up spot: it snaps down.
+28. First-load build: finish construction of the newly placed module from check 26/27. Hover or click the waiting module on
+    the builder map for its construction progress, and play rounds until it is done, then dock at the outpost. On that very first load (no extra reload, no move afterwards), the
     console logs `hallway built (N entities)` and `reopened (hallway already there)` for the new side hallway. Walk
     through both doors both ways: it is walkable, dry (no wet overlay or dripping, no seam wetness), powered and
     oxygenated. Save, quit and reload: the side hallway is still there, single, and open.
 29. Multiple neighbours in one load: place a new module so two (or more) of its doorways face neighbouring modules
     (both pairs show green squares and green strips on the builder map). Finish construction: on that first load,
     every facing neighbour connects (all side hallways built in one load, up to 10). Walk through each one.
-30. Simultaneous removal and finish: on a backup save, queue the removal of a side-linked module and place a new
-    module that finishes on the same load. On that load, the removed module's side hallway is removed in the first
-    hook (`removed stale side hallway ...`) with its remaining doorway closed and sealed, AND the newly finished
-    module's side hallway is built on the same load. No errors, no flooding, no stray hallway hulls in `omc_pairs`.
+30. Simultaneous removal and finish: on a backup save, place a new module as in check 26. When it has one
+    construction step left, queue the removal of a side-linked module elsewhere, then play the round that finishes
+    the new module. On the next load the console shows `removed stale side hallway ...` before
+    `N candidate pair(s) in <outpost>`, then `hallway built (N entities)` for the new module. The doorway left behind
+    is closed and sealed, nothing floods, and `omc_pairs` lists no `side hallway hull` for the removed module.
 31. All four sides: repeat check 26 with the new module on a left, a right, a top and a bottom doorway (cancel each one
     again if you don't want it). Each time the ghost snaps towards the facing doorway, never away from it, and the
     placed module stays where the ghost was. Zoom the map far out and repeat one: the click still keeps the spot the
-    ghost showed.
+    ghost showed, and the doorway squares keep the colours they had before the click.
+32. No snap shown, no snap made: zoom the map far out and hover a new module just outside the snap range, so the facing
+    squares are red or plain and the ghost does not jump. Click. The module is placed where the ghost was, the squares
+    keep their colours, and the console logs `no snap for <module>: ...` and no `snapped ...` line. Try it a few times
+    right at the edge of the range.
+33. Modules queued for removal: queue the removal of a module, then hover a new module so that one of its doorways
+    faces it. Its doorways stay uncoloured, no green strip appears and the ghost does not jump to it. Cancel the
+    removal: the same hover now turns green and snaps.
+34. Built module with a waiting one: place a new module on a built module (not the airlock) and leave it waiting. Drag
+    the built module: the waiting one moves with it. Then place a new module next to another built module and drag that
+    built module until a doorway nearly lines up (within 24 px) with one on the waiting module. It snaps, with one
+    `snapped ... to line up with ...` line.
+35. Refused snaps: hover a new module so that lining up would push it below the airlock, onto another module or above a
+    rocket bay. The ghost does not jump there. If the spot itself is allowed, clicking logs
+    `no snap for <module>: lining up with ... would place it below the airlock` (or `would overlap another module`, or
+    `is blocked by a restricted module`) and the module stays where the ghost was.
