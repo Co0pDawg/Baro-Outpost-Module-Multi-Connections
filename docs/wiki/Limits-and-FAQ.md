@@ -109,6 +109,6 @@ does not remove them. For an outpost without them, load a backup made before you
 ## Source
 
 Written from: `OutpostMultiConnect/Lua/Autorun/init.lua`, `OutpostMultiConnect/CSharp/Client/BuilderPatches.cs`,
-`OutpostMultiConnect/CSharp/Client/PairRules.cs`, `OutpostMultiConnect/filelist.xml`, `README.md`,
+`OutpostMultiConnect/CSharp/Client/PairRules.cs`, `OutpostMultiConnect/filelist.xml`, `docs/reference.md`,
 `TESTING.md`, `CHANGELOG.md`. Junction box wiring: Barotrauma game files. Drag behaviour: Home & Harbor DLC
 behaviour.
