@@ -108,5 +108,5 @@ or `side hallway strip error, strips off for this session: ...`.
 
 Written from: `OutpostMultiConnect/CSharp/Client/BuilderPatches.cs`,
 `OutpostMultiConnect/CSharp/Client/PairRules.cs`, `OutpostMultiConnect/CSharp/Client/GameView.cs`,
-`OutpostMultiConnect/CSharp/Client/Plugin.cs`, `README.md`, `TESTING.md`, `CHANGELOG.md`. Drag behaviour:
+`OutpostMultiConnect/CSharp/Client/Plugin.cs`, `docs/reference.md`, `TESTING.md`, `CHANGELOG.md`. Drag behaviour:
 Home & Harbor DLC behaviour.
