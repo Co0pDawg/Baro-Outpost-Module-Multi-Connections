@@ -15,7 +15,7 @@ attach axis.
 | Links per module | 1 parent link: every module joins only its parent | The parent link, plus a side link at each doorway that passes the rules | Without it an outpost "becomes a maze" (README). |
 | Which doorways | The doorways of the parent link | Sealed doorways on a module's outer edge that face a doorway on another module | Not stated. |
 | Alignment across the passage | 0 px: the builder lines up a parent link exactly | Within 4 px | Not stated. |
-| Snap range (C# part) | No snap for side doorways | Up to 24 px along the drag axis, snapped to 0 px | Not stated. |
+| Snap range (C# part) | No snap for side doorways | Up to 24 px for placed modules, up to 64 px for new/pending modules along the drag axis, snapped to 0 px | 64 px matches `NEAR_MISALIGN`, so any near-miss red square off only along the drag axis snaps when placing or adjusting a pending module. |
 | Near-miss report | None | Facing pairs up to 64 px off and up to 600 px apart are listed with what to move | Not stated. |
 | Corridor | n/a | No other room or hallway may sit between the doorways | Not stated. |
 | Doors at a docking port | The game's lock pass leaves them alone | Never used | It mirrors the game's lock pass, which leaves a door at a docking port alone (code comment). |
@@ -43,12 +43,12 @@ attach axis.
 
 | Setting | Vanilla | This mod | Why |
 |---|---|---|---|
-| Doorway colours | The builder's usual doorway squares; green module outlines | Green: will connect. Red: near miss, with the reason as a tooltip | Not stated. |
-| Side hallways on the map | n/a | Blue (RGB 80, 160, 255) hatched boxes and strips | Blue keeps them apart from the builder's green module outlines (CHANGELOG). |
-| Drag axis | A drag moves a module only along its attach axis | The snap follows the same axis | Not stated. |
+| Doorway colours | The builder's usual doorway squares; green module outlines | Green: will connect. Red: near miss, with the reason as a tooltip (placed, pending and placement preview, live while moving) | Not stated. |
+| Side hallways on the map | n/a | Blue (RGB 80, 160, 255) hatched boxes and strips for existing side hallways; green hatched strips for planned side hallways involving pending or previewed modules | Blue keeps existing side links apart from the builder's green module outlines (CHANGELOG); green previews hallways that will be built when a new module finishes. |
+| Drag axis | Placing or dragging moves a module only along its attach axis | The snap follows the same axis | Not stated. |
 | Smallest snap | n/a | More than 0.5 px | Not stated. |
 | Snap and the parent-link hallway | 0 to 2500 px | The snap keeps the same limit | "The builder keeps a parent-link hallway between 0 and 2500 px long; so does the snap" (code comment). |
-| Snap downwards | n/a | Never | "The builder's own checks below a module are not re-run" (code comment). |
+| Snap downwards | n/a | Never for placed modules; allowed for new/pending modules (with the builder's own checks re-run) | Placed-module drags do not re-run the builder's checks below a module; new/pending module snaps re-run the builder's overlap, airlock and restricted-module checks. |
 | Snap that breaks a pair | n/a | Cancelled when it would leave fewer connecting pairs | It "breaks an aligned pair" (code comment). |
 | Snap into another module | The builder refuses overlapping moves | Cancelled | Not stated. |
 
@@ -56,10 +56,10 @@ attach axis.
 
 | Setting | Vanilla | This mod | Why |
 |---|---|---|---|
-| New side hallways per load | n/a | 2 | "Prototype cap on new hallways per load; raise once pairs are proven in game" (code comment). |
-| A failed build | n/a | Does not use one of the 2 | So later pairs still connect (README). |
+| New side hallways per load | n/a | 10 | Enough for a module with several facing neighbours to connect to all of them in one load. |
+| A failed build | n/a | Does not use one of the 10 | So later pairs still connect (README). |
 | Multiplayer | The builder works in multiplayer | Builds nothing | "Each client would build its own hallway with its own entity IDs" (code comment). |
-| Queued (pending) modules | n/a | Never snapped, and their doorways are not coloured | Not stated. |
+| Queued (pending) modules | n/a | Coloured live, snapped up to 64 px, previewed with green strips, and side-connected on the same load in which they finish building | So a new module connects from its first placement with no extra reload or move afterwards. |
 
 ## Source
 

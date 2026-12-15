@@ -5,17 +5,17 @@ rooms can sit side by side with doorways facing each other and still be sealed o
 connects those doorways too. When your player outpost loads, it builds the game's own hallway between them, so
 the new link looks and works like the links the builder makes.
 
-This wiki is for players. It covers version 0.1.1.
+This wiki is for players. It covers version 0.2.0.
 
 ## Pages
 
 - [Side hallways](Side-Hallways.md): which doorways connect, how a hallway is built, near misses, and what
   happens when you move or remove a module.
-- [Builder map](Builder-Map.md): the optional C# help in the outpost builder: snap on release, green and red
-  doorway squares, and blue side hallways.
+- [Builder map](Builder-Map.md): the optional C# help in the outpost builder: snap on placement and release,
+  live green and red doorway squares, green planned hallways, and blue existing side hallways.
 - [Commands and settings](Commands-and-Settings.md): the console commands, what each log line means, and the
   `nomulticonnect` flag for module authors.
-- [Limits and FAQ](Limits-and-FAQ.md): single player only, two new hallways per load, what cannot snap, and
+- [Limits and FAQ](Limits-and-FAQ.md): single player only, ten new hallways per load, what cannot snap, and
   troubleshooting.
 - [Balance](Balance.md): every rule compared with the vanilla game, with the reason where one is given.
 
@@ -31,7 +31,7 @@ This wiki is for players. It covers version 0.1.1.
 
 1. Back up your campaign save. A wrong connection can flood the outpost.
 2. Enable the mod and LuaCs in the Mods menu, then load your campaign. The console (F3) shows
-   `[OutpostMultiConnect] loaded (v0.1.1)`.
+   `[OutpostMultiConnect] loaded (v0.2.0)`.
 3. Dock at your player outpost. The console lists how many pairs it found, and for each new pair either
    `hallway built (N entities)` or why it failed.
 4. Run `omc_pairs` in the console to see every pair, every near miss and what to move.

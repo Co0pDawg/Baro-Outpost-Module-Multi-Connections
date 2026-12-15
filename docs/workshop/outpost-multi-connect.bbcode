@@ -1,7 +1,7 @@
 [b]Requires the Home & Harbor DLC.[/b] The mod contains none of the DLC's code. It works only in Home & Harbor player outposts.
 
 [h1]Outpost Module Multi-Connections[/h1]
-In the Home & Harbor outpost builder, every module joins only its parent, so a growing outpost becomes a maze. This mod also connects modules that sit side by side with facing doorways. It builds the game's own hallway between them when your player outpost loads, so the new link looks and works like a normal one.
+In the Home & Harbor outpost builder, every module joins only its parent, so a growing outpost becomes a maze. This mod also connects modules that sit side by side with facing doorways — including newly built modules on the very first load they finish construction, with no extra reload or move needed. It builds the game's own hallway between them when your player outpost loads, so every new link looks and works like a normal one.
 
 [b]Back up your campaign save before you try it.[/b]
 
@@ -24,9 +24,9 @@ The hallway piece is picked by the game from the available hallway modules, modd
 [h2]Optional: builder screen help (C#)[/h2]
 With [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2795927223]Cs For Barotrauma[/url] (C# scripting in LuaCs), the builder screen also gets:
 [list]
-[*][b]Snap on release.[/b] Let go of a dragged module near a facing doorway (up to 24 px off along the drag direction) and it lines up exactly.
-[*][b]Doorway colours.[/b] Green squares for a pair that will connect, red for a near miss, with the reason as a tooltip.
-[*][b]Side hallways shown.[/b] Side hallways appear on the builder map in blue: a blue hatched box at each doorway and a blue hatched strip across the hallway, so they stand apart from the green module outlines.
+[*][b]Snap on placement and release.[/b] Hover a new module near a facing doorway (up to 64 px off along its attach direction) and the preview snaps right into line so clicking places it lined up. Dragging a module waiting to be built snaps the same way, and dragging an already-built module snaps within 24 px (to built or pending neighbours).
+[*][b]Live doorway colours.[/b] Green squares for doorways that will connect, red for near misses with the reason as a tooltip — updating live as you place a new module or drag one that is waiting to be built.
+[*][b]Side hallways shown.[/b] Planned side hallways for new or pending modules appear as green hatched strips, so you can see every link that will be built. Existing side hallways appear in blue (a blue hatched box at each doorway and a blue hatched strip across the hallway) so they stand apart from the builder's green outlines.
 [/list]
 LuaCs asks before it runs a mod's C# code, and that code runs with full access to your computer, so allow it only if you trust the mod. The C# part is client only and builds nothing. Without it the hallways still connect.
 
@@ -59,9 +59,9 @@ The mod does nothing in multiplayer yet. It loads and logs its load line, but bu
 
 [h2]Known issues[/h2]
 [list]
-[*]At most two new side hallways are built per load. More pairs connect on later loads.
+[*]Up to ten new side hallways are built per load. Any further pairs connect on later loads.
 [*]Doorways must line up within 4 px. Without the C# part there is no snap, so move the module by hand until the console's near-miss line goes away.
-[*]A drag moves a module along one axis only, so an offset across that axis cannot be snapped. Newly placed modules are not snapped.
+[*]Placing or dragging moves a module along one axis only, so an offset across that axis cannot be snapped.
 [*]A cabinet or bracket in a side hallway that still holds items stops that hallway's removal, so those items are not dropped. Empty it first.
 [*]A Home & Harbor update may switch off parts of the C# builder help. The console names what is missing, and the side hallways still connect.
 [*]Single player only, as above.

@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using OutpostMultiConnect;
 
 static class Program
@@ -106,6 +107,7 @@ static class Program
         PairRuleCases();
         SnapCases();
         HallwayStripCases();
+        PendingAndGhostCases();
         Console.WriteLine($"{passed} passed, {failed} failed");
         Environment.Exit(failed == 0 ? 0 : 1);
     }
@@ -499,5 +501,245 @@ static class Program
         Eq("hatch first line (corner)", lines.FirstOrDefault(), (120, 208, 128, 200));
         Eq("hatch a full-height line", lines.ElementAtOrDefault(6), (133, 243, 176, 200));
         Eq("hatch empty strip: none", PairRules.HatchLines(new ScreenRect(0, 0, 0, 10), 8).Count, 0);
+    }
+
+    // Builds a synthetic prefab XML (shifted by xmlShift from centred prefab-local coords) with one hull 400 x 200
+    // centred at (0, 0) in GapPositionInfo coords, and four edge doorways (Left 101, Right 102, Bottom 103, Top 104).
+    static PrefabData SamplePrefab(string name, double xmlShiftX = 1000, double xmlShiftY = -500,
+        string[] flags = null, bool rightDoorAtDock = false)
+    {
+        double hx = -200 + xmlShiftX, hy = 100 + xmlShiftY; // top = +100, bottom = -100
+        var subEl = new XElement("Submarine",
+            new XElement("Hull", new XAttribute("rect", $"{hx},{hy},400,200")),
+            new XElement("Gap", new XAttribute("id", "101"), new XAttribute("rect", $"{-216 + xmlShiftX},{80 + xmlShiftY},32,160"), new XAttribute("horizontal", "true")),
+            new XElement("Gap", new XAttribute("id", "102"), new XAttribute("rect", $"{184 + xmlShiftX},{80 + xmlShiftY},32,160"), new XAttribute("horizontal", "true")),
+            new XElement("Gap", new XAttribute("id", "103"), new XAttribute("rect", $"{-64 + xmlShiftX},{-80 + xmlShiftY},128,40"), new XAttribute("horizontal", "false")),
+            new XElement("Gap", new XAttribute("id", "104"), new XAttribute("rect", $"{-64 + xmlShiftX},{120 + xmlShiftY},128,40"), new XAttribute("horizontal", "false"))
+        );
+        if (rightDoorAtDock)
+        {
+            subEl.Add(new XElement("Item",
+                new XAttribute("identifier", "dockinghatch"),
+                new XAttribute("rect", $"{150 + xmlShiftX},{90 + xmlShiftY},100,180"),
+                new XAttribute("linked", "102"),
+                new XElement("Door", new XAttribute("usebetweenoutpostmodules", "true")),
+                new XElement("DockingPort")));
+        }
+        var prefabGaps = new List<PrefabGap>
+        {
+            new PrefabGap(101, new Box(-216, -80, -184, 80), true, 2),   // Left
+            new PrefabGap(102, new Box(184, -80, 216, 80), true, 1),    // Right
+            new PrefabGap(103, new Box(-64, -120, 64, -80), false, 8),  // Bottom
+            new PrefabGap(104, new Box(-64, 80, 64, 120), false, 4),    // Top
+        };
+        return PrefabGeometry.Read(subEl, prefabGaps, name, flags);
+    }
+
+    static void PendingAndGhostCases()
+    {
+        { // XML shift & positioning from HallwayLength on all four sides (Right 1, Left 2, Top 4, Bottom 8).
+            var prefab = SamplePrefab("BoxModule");
+            Eq("prefab xml shift: hull left", prefab.Hulls[0].L, -200.0);
+            Eq("prefab xml shift: hull top", prefab.Hulls[0].T, 100.0);
+            var parentHull = new Box(-200, -100, 200, 100);
+            int nextId = PrefabGeometry.FirstSyntheticId;
+
+            // Right (1): parent gap at (200, 0), HallwayLength = +100 -> attached Left gap centre at (300, 0), hull L=300..700.
+            var rightMod = PrefabGeometry.BuildModuleRec(prefab, 10, 0, new Box(184, -80, 216, 80), parentHull, 500, 101, 1, 100, ref nextId, out _, out _);
+            var rightAttached = rightMod.Entities.First(e => e.Id == rightMod.ThisGapId);
+            Eq("pos Right: attached gap CX", rightAttached.Rect.CX, 300.0);
+            Eq("pos Right: attached gap CY", rightAttached.Rect.CY, 0.0);
+            Eq("pos Right: hull L", rightMod.Entities.First(e => e.Kind == EntKind.Hull).Rect.L, 300.0);
+            Check("pos Right: synthetic IDs sort after ushort", rightAttached.Id > ushort.MaxValue);
+            Eq("pos Right: parent-link hallway hull created", rightMod.HallwayEntities.Count, 1);
+            Eq("pos Right: hallway spans parent R to child L", (rightMod.HallwayEntities[0].Rect.L, rightMod.HallwayEntities[0].Rect.R), (200.0, 300.0));
+
+            // Left (2): parent gap at (-200, 0), HallwayLength = -120 -> attached Right gap centre at (-320, 0), hull R=-320.
+            var leftMod = PrefabGeometry.BuildModuleRec(prefab, 11, 0, new Box(-216, -80, -184, 80), parentHull, 501, 102, 2, -120, ref nextId, out _, out _);
+            var leftAttached = leftMod.Entities.First(e => e.Id == leftMod.ThisGapId);
+            Eq("pos Left: attached gap CX", leftAttached.Rect.CX, -320.0);
+            Eq("pos Left: attached gap CY", leftAttached.Rect.CY, 0.0);
+            Eq("pos Left: hull R", leftMod.Entities.First(e => e.Kind == EntKind.Hull).Rect.R, -320.0);
+            Eq("pos Left: hallway spans child R to parent L", (leftMod.HallwayEntities[0].Rect.L, leftMod.HallwayEntities[0].Rect.R), (-320.0, -200.0));
+
+            // Top (4): parent gap at (0, 100), HallwayLength = +80 -> attached Bottom gap centre at (0, 180), hull B=180.
+            var topMod = PrefabGeometry.BuildModuleRec(prefab, 12, 0, new Box(-64, 80, 64, 120), parentHull, 502, 103, 4, 80, ref nextId, out _, out _);
+            var topAttached = topMod.Entities.First(e => e.Id == topMod.ThisGapId);
+            Eq("pos Top: attached gap CX", topAttached.Rect.CX, 0.0);
+            Eq("pos Top: attached gap CY", topAttached.Rect.CY, 180.0);
+            Eq("pos Top: hull B", topMod.Entities.First(e => e.Kind == EntKind.Hull).Rect.B, 180.0);
+            Eq("pos Top: hallway spans parent T to child B", (topMod.HallwayEntities[0].Rect.B, topMod.HallwayEntities[0].Rect.T), (100.0, 180.0));
+
+            // Bottom (8): parent gap at (0, -100), HallwayLength = -90 -> attached Top gap centre at (0, -190), hull T=-190.
+            var botMod = PrefabGeometry.BuildModuleRec(prefab, 13, 0, new Box(-64, -120, 64, -80), parentHull, 503, 104, 8, -90, ref nextId, out _, out _);
+            var botAttached = botMod.Entities.First(e => e.Id == botMod.ThisGapId);
+            Eq("pos Bottom: attached gap CX", botAttached.Rect.CX, 0.0);
+            Eq("pos Bottom: attached gap CY", botAttached.Rect.CY, -190.0);
+            Eq("pos Bottom: hull T", botMod.Entities.First(e => e.Kind == EntKind.Hull).Rect.T, -190.0);
+            Eq("pos Bottom: hallway spans child T to parent B", (botMod.HallwayEntities[0].Rect.B, botMod.HallwayEntities[0].Rect.T), (-190.0, -100.0));
+
+            // Zero length produces no parent-link hallway hull.
+            var zeroMod = PrefabGeometry.BuildModuleRec(prefab, 14, 0, new Box(184, -80, 216, 80), parentHull, 504, 101, 1, 0, ref nextId, out _, out _);
+            Eq("pos zero length: no parent hallway hull", zeroMod.HallwayEntities.Count, 0);
+        }
+
+        { // Pair found for a pending module and for a ghost module (L-shaped layout: placed Hub at (0,0), placed North
+          // above Hub, pending East attached to Hub's Right; ghost attached to North's Right faces pending East's Top).
+            NewWorld();
+            var hubHull = Hull(10, -200, -100, 200, 100);
+            var hubRight = Gap(11, 184, -80, 216, 80, true);
+            var hubTop = Gap(12, -64, 80, 64, 120, false);
+            var hub = Module(0, "Hub", new[] { hubHull, hubRight, hubTop });
+
+            var northHull = Hull(20, -200, 200, 200, 400);
+            var northBot = Gap(21, -64, 180, 64, 220, false);
+            var northRight = Gap(22, 184, 220, 216, 380, true);
+            var north = Module(1, "North", new[] { northHull, northBot, northRight });
+            north.ThisGapId = 21;
+            north.PreviousGapId = 12;
+
+            var prefab = SamplePrefab("PendingWing");
+            int nextId = PrefabGeometry.FirstSyntheticId;
+            // Pending East attached to Hub's Right gap (200, 0) at length 100 -> hull X=300..700, Y=-100..100, Top gap at (500, 100).
+            var east = PrefabGeometry.BuildModuleRec(prefab, 2, 0, hubRight.Rect, hubHull.Rect, 11, 101, 1, 100, ref nextId, out _, out _);
+            world.PendingGapIds.Add(11);
+            world.Modules.Add(east);
+            // Put a placed SouthEast module above East at X=300..700, Y=200..400? First test pending vs placed:
+            var placedNEHull = Hull(30, 300, 200, 700, 400);
+            var placedNEBot = Gap(31, 436, 180, 564, 220, false);
+            var placedNE = Module(3, "PlacedNE", new[] { placedNEHull, placedNEBot });
+            placedNE.PreviousGapId = 22;
+            var (found, near) = PairsOf();
+            Eq("pending + placed: one pair", found.Count, 1);
+            Eq("pending + placed: no near miss", near.Count, 0);
+            Check("pending + placed: pending module is in pair", found.Count == 1 && (found[0].A.Module.IsPending || found[0].B.Module.IsPending));
+
+            // Now test ghost module pairing with placed East (remove PlacedNE, attach ghost to North's Right at length 100).
+            world.Modules.Remove(placedNE);
+            var ghostPrefab = SamplePrefab("GhostNE");
+            var ghost = PrefabGeometry.BuildModuleRec(ghostPrefab, 4, 1, northRight.Rect, northHull.Rect, 22, 101, 1, 100, ref nextId, out _, out _);
+            world.PendingGapIds.Add(22);
+            world.Modules.Add(ghost);
+            (found, near) = PairsOf();
+            Eq("pending + ghost (two pending modules pairing): one pair", found.Count, 1);
+            Check("two pending modules pairing: both IsPending", found.Count == 1 && found[0].A.Module.IsPending && found[0].B.Module.IsPending);
+            Eq("two pending modules pairing: vertical distance 100", found.FirstOrDefault()?.Distance, 100.0);
+        }
+
+        { // Opt-out flag on a prefab (nomulticonnect) prevents pairing.
+            NewWorld();
+            var hubHull = Hull(10, -200, -100, 200, 100);
+            var hubRight = Gap(11, 184, -80, 216, 80, true);
+            Module(0, "Hub", new[] { hubHull, hubRight });
+            Module(1, "PlacedNE", new[] { Hull(30, 300, 200, 700, 400), Gap(31, 436, 180, 564, 220, false) });
+            var optedOut = SamplePrefab("OptOutMod", flags: new[] { "NoMultiConnect" });
+            int nextId = PrefabGeometry.FirstSyntheticId;
+            var pending = PrefabGeometry.BuildModuleRec(optedOut, 2, 0, hubRight.Rect, hubHull.Rect, 11, 101, 1, 100, ref nextId, out _, out _);
+            world.PendingGapIds.Add(11);
+            world.Modules.Add(pending);
+            var (found, near) = PairsOf();
+            Eq("pending opt-out: no pair", found.Count, 0);
+            Eq("pending opt-out: no near miss", near.Count, 0);
+        }
+
+        { // Docking port on prefab XML excludes doorway inside it.
+            NewWorld();
+            var hubHull = Hull(10, -200, -100, 200, 100);
+            var hubRight = Gap(11, 184, -80, 216, 80, true);
+            Module(0, "Hub", new[] { hubHull, hubRight });
+            // Neighbour to the right of pending's Right gap (at X=800..1200, Y=-100..100).
+            Module(1, "FarEast", new[] { Hull(30, 800, -100, 1200, 100), Gap(31, 784, -80, 816, 80, true) });
+            var dockPrefab = SamplePrefab("DockMod", rightDoorAtDock: true);
+            int nextId = PrefabGeometry.FirstSyntheticId;
+            var pending = PrefabGeometry.BuildModuleRec(dockPrefab, 2, 0, hubRight.Rect, hubHull.Rect, 11, 101, 1, 100, ref nextId, out var docks, out _);
+            world.PendingGapIds.Add(11);
+            world.Modules.Add(pending);
+            world.Docks.AddRange(docks);
+            Eq("pending docking port: no pair", PairsOf().found.Count, 0);
+        }
+
+        { // Corridor blocked by a pending module's parent-link hallway (when length > 0).
+            NewWorld();
+            var hubHull = Hull(10, -200, -100, 200, 100);
+            var hubRight = Gap(11, 184, -80, 216, 80, true);
+            Module(0, "Hub", new[] { hubHull, hubRight });
+            // Two placed modules north and south of the parent-link corridor (X=200..400) facing each other vertically.
+            Module(1, "South", new[] { Hull(20, 200, -350, 400, -150), Gap(21, 236, -170, 364, -130, false) });
+            Module(2, "North", new[] { Hull(30, 200, 150, 400, 350), Gap(31, 236, 130, 364, 170, false) });
+            // Pending module attached to Hub's Right at HallwayLength = 250 -> parent-link hallway spans X=200..450, Y=-80..80.
+            var prefab = SamplePrefab("FarRight");
+            int nextId = PrefabGeometry.FirstSyntheticId;
+            var pending = PrefabGeometry.BuildModuleRec(prefab, 3, 0, hubRight.Rect, hubHull.Rect, 11, 101, 1, 250, ref nextId, out _, out _);
+            world.PendingGapIds.Add(11);
+            world.Modules.Add(pending);
+            var (found, near) = PairsOf();
+            Eq("pending parent link blocks corridor: no pair", found.Count, 0);
+            Eq("pending parent link blocks corridor: reason", near.FirstOrDefault()?.Reason, "corridor blocked");
+        }
+
+        { // Snap range: 24 px for placed, 64 px for new modules; down allowed only for new modules.
+            AdminMedical(20); // Medical 37 px right of Admin (within 64, outside 24).
+            Check("placed snap 37 px: none (range 24)", SnapOf(true, 4) == null);
+            var newSnap = PairRules.FindSnap(PairRules.OutpostView(world), new HashSet<int> { 4 }, true, out _, PairRules.NEAR_MISALIGN, allowDown: true);
+            Eq("new module snap 37 px: dx", newSnap?.Dx, -37.0);
+            AdminMedical(47); // 64 px off: boundary of NEAR_MISALIGN
+            Eq("new module snap 64 px: dx", PairRules.FindSnap(PairRules.OutpostView(world), new HashSet<int> { 4 }, true, out _, PairRules.NEAR_MISALIGN, allowDown: true)?.Dx, -64.0);
+            AdminMedical(48); // 65 px off: outside NEAR_MISALIGN
+            Check("new module snap 65 px: none", PairRules.FindSnap(PairRules.OutpostView(world), new HashSet<int> { 4 }, true, out _, PairRules.NEAR_MISALIGN, allowDown: true) == null);
+
+            // Downward move: FarmingCrew(0, 4) -> Crew is 1 px high, needs dy = -1 (down).
+            FarmingCrew(0, 4);
+            Check("placed snap down: refused", SnapOf(false, 5) == null);
+            var downSnap = PairRules.FindSnap(PairRules.OutpostView(world), new HashSet<int> { 5 }, false, out _, PairRules.NEAR_MISALIGN, allowDown: true);
+            Eq("new module snap down: allowed dy", downSnap?.Dy, -1.0);
+            Eq("new module snap down: direction", downSnap?.Direction, "down");
+        }
+
+        { // Length limits per side (Right 1, Top 4: [0, 2500]; Left 2, Bottom 8: [-2500, 0]).
+            Check("pending length Right valid 0..2500", PairRules.IsPendingHallwayLengthValid(1, 0) && PairRules.IsPendingHallwayLengthValid(1, 2500));
+            Check("pending length Right invalid -1 or 2501", !PairRules.IsPendingHallwayLengthValid(1, -1) && !PairRules.IsPendingHallwayLengthValid(1, 2501));
+            Check("pending length Top valid 0..2500", PairRules.IsPendingHallwayLengthValid(4, 0) && PairRules.IsPendingHallwayLengthValid(4, 2500));
+            Check("pending length Top invalid -1 or 2501", !PairRules.IsPendingHallwayLengthValid(4, -1) && !PairRules.IsPendingHallwayLengthValid(4, 2501));
+            Check("pending length Left valid -2500..0", PairRules.IsPendingHallwayLengthValid(2, 0) && PairRules.IsPendingHallwayLengthValid(2, -2500));
+            Check("pending length Left invalid +1 or -2501", !PairRules.IsPendingHallwayLengthValid(2, 1) && !PairRules.IsPendingHallwayLengthValid(2, -2501));
+            Check("pending length Bottom valid -2500..0", PairRules.IsPendingHallwayLengthValid(8, 0) && PairRules.IsPendingHallwayLengthValid(8, -2500));
+            Check("pending length Bottom invalid +1 or -2501", !PairRules.IsPendingHallwayLengthValid(8, 1) && !PairRules.IsPendingHallwayLengthValid(8, -2501));
+            Check("pending length unknown side invalid", !PairRules.IsPendingHallwayLengthValid(0, 0));
+        }
+
+        { // Fewer-pairs refusal for new module snap (range 64, allowDown true).
+            var w = AdminMedical(20); // 37 px off along X
+            w.Medical.Entities.Add(Gap(5001, -564, 150, -436, 190, false));
+            w.Medical.Entities.Add(Gap(5002, -164, 150, -36, 190, false));
+            Module(6, "UpperModule", new[] { Hull(6001, -800, 250, 0, 600), Gap(6002, -564, 230, -436, 270, false),
+                Gap(6003, -164, 230, -36, 270, false) });
+            var snap = PairRules.FindSnap(PairRules.OutpostView(world), new HashSet<int> { 4 }, true, out string whyNot,
+                PairRules.NEAR_MISALIGN, allowDown: true);
+            Check("new module fewer pairs: refused", snap == null);
+            Eq("new module fewer pairs: why", whyNot, "lining up with AdminModule_02L would leave fewer connecting pairs (2 -> 1)");
+        }
+
+        { // B9: Placed-module drag can snap to a stationary pending module, and moving pending child moves in Shifted.
+            NewWorld();
+            var hubHull = Hull(10, -200, -100, 200, 100);
+            var hubRight = Gap(11, 184, -80, 216, 80, true);
+            Module(0, "Hub", new[] { hubHull, hubRight });
+            // Stationary pending East attached to Hub's Right at length 100 -> Top gap at (500, 100).
+            var prefab = SamplePrefab("PendingEast");
+            int nextId = PrefabGeometry.FirstSyntheticId;
+            var pendingEast = PrefabGeometry.BuildModuleRec(prefab, 2, 0, hubRight.Rect, hubHull.Rect, 11, 101, 1, 100, ref nextId, out _, out _);
+            world.PendingGapIds.Add(11);
+            world.Modules.Add(pendingEast);
+            // Placed module NE sitting 15 px right of PendingEast's Top gap -> dragging NE along X snaps 15 px left to PendingEast.
+            Module(1, "PlacedNE", new[] { Hull(30, 315, 200, 715, 400), Gap(31, 451, 180, 579, 220, false) });
+            var snap = SnapOf(true, 1);
+            Eq("placed drag snaps to pending neighbour: dx", snap?.Dx, -15.0);
+            Eq("placed drag snaps to pending neighbour: other", snap?.Other.Name, "PendingEast");
+            // When pendingEast moves WITH its parent (Hub + pendingEast both moving), neither snaps to the other;
+            // dragging Hub + pendingEast along X snaps pendingEast to stationary PlacedNE (+15 px right)!
+            var groupSnap = SnapOf(true, 0, 2);
+            Eq("placed drag with pending child moving: dx", groupSnap?.Dx, 15.0);
+            Eq("placed drag with pending child moving: other", groupSnap?.Other.Name, "PlacedNE");
+        }
     }
 }

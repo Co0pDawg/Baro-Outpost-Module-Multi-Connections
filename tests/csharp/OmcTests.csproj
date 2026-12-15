@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="../../OutpostMultiConnect/CSharp/Client/PairRules.cs" Link="PairRules.cs" />
+    <Compile Include="../../OutpostMultiConnect/CSharp/Client/PrefabGeometry.cs" Link="PrefabGeometry.cs" />
   </ItemGroup>
 </Project>

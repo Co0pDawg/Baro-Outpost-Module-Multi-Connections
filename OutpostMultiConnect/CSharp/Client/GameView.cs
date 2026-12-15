@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Barotrauma;
 using Barotrauma.Items.Components;
 using Microsoft.Xna.Framework;
@@ -53,11 +55,61 @@ namespace OutpostMultiConnect
             return rec;
         }
 
+        // Shallow copy of a placed-only OutpostRec so pending/ghost modules can be appended per frame without
+        // re-reading game entities.
+        public static OutpostRec CloneBase(OutpostRec placedBase) => new OutpostRec
+        {
+            Modules = new List<ModuleRec>(placedBase.Modules),
+            OnSub = placedBase.OnSub,
+            Docks = new List<Box>(placedBase.Docks),
+            PendingGapIds = new HashSet<int>(),
+        };
+
+        // Finds a target gap (already offset by its parent's TemporaryMoveOffset) and its touching hull on the parent.
+        public static bool TryFindTargetGap(OutpostRec rec, int targetGapId, out int? parentModuleIndex,
+            out Box targetGapBox, out Box? parentHullBox)
+        {
+            foreach (ModuleRec module in rec.Modules)
+            {
+                Ent gap = null;
+                foreach (Ent e in module.Entities)
+                {
+                    if (e.Kind == EntKind.Gap && e.Id == targetGapId) { gap = e; break; }
+                }
+                if (gap == null) continue;
+                parentModuleIndex = module.Index;
+                targetGapBox = gap.Rect;
+                parentHullBox = PairRules.NearestTouchingHull(
+                    module.Entities.Where(e => e.Kind == EntKind.Hull).Select(e => e.Rect),
+                    gap.Rect, out _);
+                return true;
+            }
+            parentModuleIndex = null;
+            targetGapBox = default;
+            parentHullBox = null;
+            return false;
+        }
+
+        // True when the item prefab's XML defines a DockingPort component (fallback if a module XML omits <DockingPort>).
+        public static bool IsDockingPortItem(string identifier)
+        {
+            if (string.IsNullOrEmpty(identifier)) return false;
+            if (!ItemPrefab.Prefabs.TryGet(identifier.ToIdentifier(), out ItemPrefab prefab) || prefab?.ConfigElement == null)
+            {
+                return false;
+            }
+            foreach (var child in prefab.ConfigElement.Elements())
+            {
+                if (string.Equals(child.Name.LocalName, "DockingPort", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         static Vector2 OffsetOf(MapEntity entity, Dictionary<int, Vector2> offsets) =>
             offsets != null && offsets.TryGetValue(entity.ID, out Vector2 offset) ? offset : Vector2.Zero;
 
         // WorldRect: X = left, Y = top (y up).
-        static Box BoxOf(Rectangle r, Vector2 o) => new Box(r.X + o.X, r.Y - r.Height + o.Y, r.X + r.Width + o.X, r.Y + o.Y);
+        public static Box BoxOf(Rectangle r, Vector2 o) => new Box(r.X + o.X, r.Y - r.Height + o.Y, r.X + r.Width + o.X, r.Y + o.Y);
 
         static void Add(List<Ent> list, MapEntity entity, Dictionary<int, Vector2> offsets)
         {
