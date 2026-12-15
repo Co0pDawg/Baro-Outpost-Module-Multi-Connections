@@ -527,10 +527,10 @@ static class Program
         }
         var prefabGaps = new List<PrefabGap>
         {
-            new PrefabGap(101, new Box(-216, -80, -184, 80), true, 2),   // Left
-            new PrefabGap(102, new Box(184, -80, 216, 80), true, 1),    // Right
-            new PrefabGap(103, new Box(-64, -120, 64, -80), false, 8),  // Bottom
-            new PrefabGap(104, new Box(-64, 80, 64, 120), false, 4),    // Top
+            new PrefabGap(101, new Box(-216, -80, -184, 80), true),  // Left
+            new PrefabGap(102, new Box(184, -80, 216, 80), true),    // Right
+            new PrefabGap(103, new Box(-64, -120, 64, -80), false),  // Bottom
+            new PrefabGap(104, new Box(-64, 80, 64, 120), false),    // Top
         };
         return PrefabGeometry.Read(subEl, prefabGaps, name, flags);
     }
@@ -604,7 +604,7 @@ static class Program
             var east = PrefabGeometry.BuildModuleRec(prefab, 2, 0, hubRight.Rect, hubHull.Rect, 11, 101, 1, 100, ref nextId, out _, out _);
             world.PendingGapIds.Add(11);
             world.Modules.Add(east);
-            // Put a placed SouthEast module above East at X=300..700, Y=200..400? First test pending vs placed:
+            // Placed PlacedNE above pending East, at X=300..700, Y=200..400.
             var placedNEHull = Hull(30, 300, 200, 700, 400);
             var placedNEBot = Gap(31, 436, 180, 564, 220, false);
             var placedNE = Module(3, "PlacedNE", new[] { placedNEHull, placedNEBot });
@@ -614,7 +614,7 @@ static class Program
             Eq("pending + placed: no near miss", near.Count, 0);
             Check("pending + placed: pending module is in pair", found.Count == 1 && (found[0].A.Module.IsPending || found[0].B.Module.IsPending));
 
-            // Now test ghost module pairing with placed East (remove PlacedNE, attach ghost to North's Right at length 100).
+            // Ghost pairing with pending East (remove PlacedNE, attach ghost to North's Right at length 100).
             world.Modules.Remove(placedNE);
             var ghostPrefab = SamplePrefab("GhostNE");
             var ghost = PrefabGeometry.BuildModuleRec(ghostPrefab, 4, 1, northRight.Rect, northHull.Rect, 22, 101, 1, 100, ref nextId, out _, out _);
@@ -719,7 +719,7 @@ static class Program
             Eq("new module fewer pairs: why", whyNot, "lining up with AdminModule_02L would leave fewer connecting pairs (2 -> 1)");
         }
 
-        { // B9: Placed-module drag can snap to a stationary pending module, and moving pending child moves in Shifted.
+        { // Placed-module drag can snap to a stationary pending module, and moving pending child moves in Shifted.
             NewWorld();
             var hubHull = Hull(10, -200, -100, 200, 100);
             var hubRight = Gap(11, 184, -80, 216, 80, true);
@@ -740,6 +740,76 @@ static class Program
             var groupSnap = SnapOf(true, 0, 2);
             Eq("placed drag with pending child moving: dx", groupSnap?.Dx, 15.0);
             Eq("placed drag with pending child moving: other", groupSnap?.Other.Name, "PlacedNE");
+        }
+
+        { // Shifted: a pending module moving on its own stretches or shrinks its parent-link hallway at its own end
+          // only, on all four sides; the hallway goes when nothing is left of it.
+            var prefab = SamplePrefab("Stretch");
+            var parentHull = new Box(-200, -100, 200, 100);
+            (Box l, Box r) Sides(int side, Box targetGap, int ownGap, double length, double dx, double dy, out int left)
+            {
+                NewWorld();
+                int nextId = PrefabGeometry.FirstSyntheticId;
+                var m = PrefabGeometry.BuildModuleRec(prefab, 3, 0, targetGap, parentHull, 11, ownGap, side, length, ref nextId, out _, out _);
+                world.Modules.Add(m);
+                var moved = PairRules.Shifted(PairRules.OutpostView(world), new HashSet<int> { 3 }, dx, dy).Modules[0];
+                left = moved.HallwayEntities.Count;
+                return (m.HallwayEntities[0].Rect, left == 0 ? default : moved.HallwayEntities[0].Rect);
+            }
+            string Text(Box b) => $"{b.L},{b.B},{b.R},{b.T}";
+            Box rightGap = new Box(184, -80, 216, 80), leftGap = new Box(-216, -80, -184, 80);
+            Box topGap = new Box(-64, 80, 64, 120), bottomGap = new Box(-64, -120, 64, -80);
+
+            var (was, now) = Sides(1, rightGap, 101, 100, 30, 0, out _);
+            Eq("stretch Right: before", Text(was), "200,-80,300,80");
+            Eq("stretch Right: 30 px further", Text(now), "200,-80,330,80");
+            Eq("stretch Left: 30 px further", Text(Sides(2, leftGap, 102, -100, -30, 0, out _).r), "-330,-80,-200,80");
+            Eq("stretch Top: 30 px further", Text(Sides(4, topGap, 103, 100, 0, 30, out _).r), "-64,100,64,230");
+            Eq("stretch Bottom: 30 px further", Text(Sides(8, bottomGap, 104, -100, 0, -30, out _).r), "-64,-230,64,-100");
+            Eq("shrink Right: 30 px closer", Text(Sides(1, rightGap, 101, 100, -30, 0, out _).r), "200,-80,270,80");
+            Eq("shrink Left: 30 px closer", Text(Sides(2, leftGap, 102, -100, 30, 0, out _).r), "-270,-80,-200,80");
+            Sides(1, rightGap, 101, 50, -50, 0, out int left);
+            Eq("shrink Right to nothing: hallway gone", left, 0);
+            Sides(8, bottomGap, 104, -50, 0, 50, out left);
+            Eq("shrink Bottom to nothing: hallway gone", left, 0);
+        }
+
+        { // The preview's length from screen offsets (y down) on all four sides, held to 0..2500 outwards.
+            Eq("ghost length Right", PairRules.GhostHallwayLength(1, 25, 7, 0.1), 250.0);
+            Eq("ghost length Left", PairRules.GhostHallwayLength(2, -25, 7, 0.1), -250.0);
+            Eq("ghost length Top (up on the screen)", PairRules.GhostHallwayLength(4, 7, -25, 0.1), 250.0);
+            Eq("ghost length Bottom (down on the screen)", PairRules.GhostHallwayLength(8, 7, 25, 0.1), -250.0);
+            Eq("ghost length Right: not inwards", PairRules.GhostHallwayLength(1, -5, 0, 0.1), 0.0);
+            Eq("ghost length Bottom: not inwards", PairRules.GhostHallwayLength(8, 0, -5, 0.1), 0.0);
+            Eq("ghost length Top: at most 2500", PairRules.GhostHallwayLength(4, 0, -300, 0.1), 2500.0);
+            Eq("ghost length Left: at most 2500", PairRules.GhostHallwayLength(2, -300, 0, 0.1), -2500.0);
+
+            // A snap right and up shows right and up on the screen.
+            Eq("screen shift", PairRules.ScreenShift(40, 60, 0.1), (4, -6));
+            Eq("screen shift: rounds to whole pixels", PairRules.ScreenShift(-37, 0, 0.1), (-4, 0));
+
+            // The click keeps the preview's decision within 3 screen px of it, whatever the zoom.
+            Check("hovered spot: same", PairRules.IsHoveredSpot(250, 250, 0.1));
+            Check("hovered spot: 2.9 screen px off", PairRules.IsHoveredSpot(250, 279, 0.1) && PairRules.IsHoveredSpot(250, 221, 0.1));
+            Check("hovered spot: 3.1 screen px off is another spot", !PairRules.IsHoveredSpot(250, 281, 0.1));
+            Check("hovered spot: zoomed in, 10 px off is another spot", !PairRules.IsHoveredSpot(250, 260, 1));
+        }
+
+        { // A prefab file nothing could be placed right from gives no geometry, and no module.
+            var gaps = new List<PrefabGap> { new PrefabGap(101, new Box(-216, -80, -184, 80), true) };
+            XElement Sub(string hull, string gapId) => new XElement("Submarine",
+                hull == null ? null : new XElement("Hull", new XAttribute("rect", hull)),
+                new XElement("Gap", new XAttribute("id", gapId), new XAttribute("rect", "784,-420,32,160")));
+            Check("prefab: read", PrefabGeometry.Read(Sub("800,-400,400,200", "101"), gaps, "M", null) != null);
+            Check("prefab without rooms: none", PrefabGeometry.Read(Sub(null, "101"), gaps, "M", null) == null);
+            Check("prefab with a malformed room: none", PrefabGeometry.Read(Sub("800,-400,0,200", "101"), gaps, "M", null) == null);
+            Check("prefab without a matching doorway: none", PrefabGeometry.Read(Sub("800,-400,400,200", "7"), gaps, "M", null) == null);
+            Check("prefab without a file: none", PrefabGeometry.Read(null, gaps, "M", null) == null);
+            int nextId = PrefabGeometry.FirstSyntheticId;
+            Box gap = new Box(184, -80, 216, 80);
+            Check("module without prefab geometry: none", PrefabGeometry.BuildModuleRec(null, 1, 0, gap, null, 11, 101, 1, 0, ref nextId, out _, out _) == null);
+            Check("module with an unknown own doorway: none", PrefabGeometry.BuildModuleRec(SamplePrefab("M"), 1, 0, gap, null, 11, 999, 1, 0, ref nextId, out _, out _) == null);
+            Check("module on an unknown side: none", PrefabGeometry.BuildModuleRec(SamplePrefab("M"), 1, 0, gap, null, 11, 101, 0, 0, ref nextId, out _, out _) == null);
         }
     }
 }

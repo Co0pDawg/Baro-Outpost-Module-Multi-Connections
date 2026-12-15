@@ -169,17 +169,15 @@ namespace OutpostMultiConnect
 
         static bool Overlaps(Box a, Box o) => o.L < a.R && a.L < o.R && o.B < a.T && a.B < o.T;
 
-        // Builder only: the hull touching gapRect (within 3 px) whose centre is nearest gapRect's centre, and how many
-        // hulls touch it (same rule as OwnHull).
-        public static Box? NearestTouchingHull(IEnumerable<Box> hulls, Box gapRect, out int n)
+        // Builder only: the hull touching gapRect (within 3 px) whose centre is nearest gapRect's centre (same rule as
+        // OwnHull).
+        public static Box? NearestTouchingHull(IEnumerable<Box> hulls, Box gapRect)
         {
             Box? best = null;
             double bestD = 0;
-            n = 0;
             foreach (var h in hulls)
             {
                 if (!Touches(gapRect, h, 3)) continue;
-                n++;
                 double d = Math.Pow(h.CX - gapRect.CX, 2) + Math.Pow(h.CY - gapRect.CY, 2);
                 if (best == null || d < bestD) { best = h; bestD = d; }
             }
@@ -512,7 +510,7 @@ namespace OutpostMultiConnect
         // The view with the moving modules' own entities moved by (dx, dy). Placed modules' parent-link hallway
         // entities, side hallways and docking ports stay where they are; a pending module's synthetic parent-link
         // hallway moves with its parent when both move, or stretches/shrinks along its attach axis when only it moves.
-        static View Shifted(View view, ISet<int> movingModules, double dx, double dy)
+        internal static View Shifted(View view, ISet<int> movingModules, double dx, double dy)
         {
             Box Move(Box b) => new Box(b.L + dx, b.B + dy, b.R + dx, b.T + dy);
             Ent MoveEnt(Ent e) => new Ent
@@ -676,5 +674,25 @@ namespace OutpostMultiConnect
 
         public static bool IsPendingHallwayLengthValid(int sideToAttachTo, double signedLength) =>
             IsHallwayLengthValid(OutwardHallwayLength(sideToAttachTo, signedLength));
+
+        // Builder only: the signed HallwayLength of the placement ghost, from the screen offset (y down) of its
+        // attached doorway from the parent doorway, held to what the builder allows on that side.
+        public static double GhostHallwayLength(int sideToAttachTo, double screenDx, double screenDy, double scale)
+        {
+            double length = (sideToAttachTo == 1 || sideToAttachTo == 2 ? screenDx : -screenDy) / scale;
+            return sideToAttachTo == 1 || sideToAttachTo == 4
+                ? Math.Clamp(length, 0.0, MAX_HALLWAY_LENGTH)
+                : Math.Clamp(length, -MAX_HALLWAY_LENGTH, 0.0);
+        }
+
+        // Builder only: a move in the outpost (y up) as a move on the screen (y down), in whole pixels.
+        public static (int x, int y) ScreenShift(double dx, double dy, double scale) =>
+            ((int)Math.Round(dx * scale), (int)Math.Round(-dy * scale));
+
+        // Builder only: true when a click is at the spot the preview was last worked out for. The preview's length is
+        // read from whole screen pixels, so the two are only close.
+        public const double HOVER_TOLERANCE = 3; // screen px
+        public static bool IsHoveredSpot(double hoveredLength, double clickedLength, double scale) =>
+            Math.Abs(hoveredLength - clickedLength) * scale <= HOVER_TOLERANCE;
     }
 }

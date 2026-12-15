@@ -63,6 +63,7 @@ namespace OutpostMultiConnect
         // Cached prefab geometry (read once per PurchasableOutpostModulePrefab from OutpostInfo.SubmarineElement).
         static readonly Dictionary<object, PrefabData> prefabCache = new Dictionary<object, PrefabData>();
         static readonly HashSet<object> unreadablePrefabs = new HashSet<object>();
+        static readonly HashSet<string> leftOutLogged = new HashSet<string>(); // one line per module and reason
 
         // Strips from the last minimap rebuild (blue = existing side hallways, green = planned with a new module).
         static readonly List<(GUIComponent a, GUIComponent b, bool horizontal)> sideHallways =
@@ -80,18 +81,23 @@ namespace OutpostMultiConnect
             new Dictionary<GUIComponent, SavedAppearance>();
         static readonly Dictionary<GUIComponent, SavedAppearance> restingAppearances =
             new Dictionary<GUIComponent, SavedAppearance>();
-        static readonly HashSet<GUIComponent> liveTouched = new HashSet<GUIComponent>();
         static readonly Dictionary<GUIComponent, SavedAppearance> ghostVanillaAppearances =
             new Dictionary<GUIComponent, SavedAppearance>();
         static GUIComponent ghostElementTracked;
-        static bool liveActive;
+        static bool liveActive, liveIsGhost;
         static string liveKey;
         static bool cachedGhostHasSnap;
         static double cachedGhostSnapDx, cachedGhostSnapDy;
-        // The snap shown while hovering, for the click to keep. Lengths read from the screen are only close, so the
-        // click counts as the same spot when its length is within HoverTolerance screen px of the hovered one.
-        const double HoverTolerance = 3;
-        static (int targetGapId, int thisGapId, double rawLength, double snappedLength, Snap snap)? hoverSnap;
+        // What the preview last decided for the hovered spot, for the click to keep: the snap it showed, or why it
+        // showed none (Snap null). Null when there is no working preview.
+        sealed class PlaceDecision
+        {
+            public int TargetGapId, ThisGapId;
+            public double RawLength, SnappedLength;
+            public Snap Snap;
+            public string WhyNot;
+        }
+        static PlaceDecision hoverDecision;
 
         // Resolved members (null when missing).
         static MethodInfo clientWriteMove, canMoveWithoutOverlaps, createMiniMap, drawMiniMap;
@@ -101,6 +107,7 @@ namespace OutpostMultiConnect
         static PropertyInfo managementBuilderUI;
         static FieldInfo uiOutpostData, pendingGap;
         static PropertyInfo dataPendingModules;
+        static MethodInfo dataIsRemovalPending;
         static FieldInfo uiOutpost, uiModulesToMove, uiPendingModulesToMove, uiGapElements, uiModuleElements, uiContainer;
         static FieldInfo uiPendingModuleElements, uiHighlightedGap, uiModulePlacementElement, uiSelectedModulePrefab;
         static FieldInfo uiMovingPendingModule, uiStartDragElementPositions, uiMiniMap, uiMinimapScale, uiZoom, uiRecreateMiniMap;
@@ -160,6 +167,8 @@ namespace OutpostMultiConnect
             dataPendingModules = Member(outpostData, "PendingOutpostModules",
                 () => AccessTools.Property(outpostData, "PendingOutpostModules"));
             pendingGap = Member(pendingModuleType, "Gap", () => AccessTools.Field(pendingModuleType, "Gap"));
+            dataIsRemovalPending = Member(outpostData, "IsRemovalPending",
+                () => AccessTools.Method(outpostData, "IsRemovalPending", new[] { typeof(PlacedModule) }));
 
             // New members for pending/ghost geometry, live preview and snap.
             prefabOutpostInfo = Member(prefabType, "OutpostInfo", () => AccessTools.Field(prefabType, "OutpostInfo"));
@@ -208,6 +217,11 @@ namespace OutpostMultiConnect
                 && pendingSideToAttachTo != null && uiPendingModuleElements != null;
             if (!pendingGeometryOn) Log("pending module colours and strips: off (a Home & Harbor name above is missing)");
 
+            if (dataIsRemovalPending == null)
+            {
+                Log("leaving out modules queued for removal: off (a Home & Harbor name above is missing)");
+            }
+
             uiChecksOn = uiOverlapsOtherModules != null && uiBelowAirlock != null && uiAboveRestricted != null;
 
             harmony = new Harmony(HarmonyId);
@@ -230,7 +244,7 @@ namespace OutpostMultiConnect
                     uiHighlightedGap, uiModulePlacementElement, uiSelectedModulePrefab, uiMovingPendingModule,
                     uiStartDragElementPositions, uiMiniMap, uiMinimapScale, uiZoom);
             }
-            else if (!markersOn || !pendingGeometryOn)
+            else
             {
                 Log("live placement colours: off (they need doorway colours and pending module geometry)");
             }
@@ -279,6 +293,7 @@ namespace OutpostMultiConnect
             snapOn = markersOn = hallwaysOn = pendingGeometryOn = uiChecksOn = liveMarkersOn = placeSnapOn = pendingSnapOn = false;
             prefabCache.Clear();
             unreadablePrefabs.Clear();
+            leftOutLogged.Clear();
             ClearMiniMapState();
         }
 
@@ -297,14 +312,39 @@ namespace OutpostMultiConnect
             cachedMiniMapUI = null;
             vanillaAppearances.Clear();
             restingAppearances.Clear();
-            liveTouched.Clear();
             ghostVanillaAppearances.Clear();
             ghostElementTracked = null;
             liveActive = false;
             liveKey = null;
-            hoverSnap = null;
+            hoverDecision = null;
             cachedGhostHasSnap = false;
             cachedGhostSnapDx = cachedGhostSnapDy = 0;
+        }
+
+        // An error in the placed-module snap or the resting colours may come from a new module's geometry. The first
+        // time, turn off only what needs that geometry, so the caller can try again without it.
+        static bool DropPendingGeometry(Exception e)
+        {
+            if (!pendingGeometryOn) return false;
+            pendingGeometryOn = liveMarkersOn = placeSnapOn = pendingSnapOn = false;
+            Log("new module error, new module colours and snaps off for this session: " + e);
+            return true;
+        }
+
+        // The outpost as it will be on the next load: without the modules queued for removal.
+        static OutpostRec ReadOutpost(object ui, Submarine outpost)
+        {
+            object data = dataIsRemovalPending == null ? null : uiOutpostData.GetValue(ui);
+            if (data == null) return GameView.Read(outpost);
+            return GameView.Read(outpost, m => (bool)dataIsRemovalPending.Invoke(data, new object[] { m }));
+        }
+
+        static string ModuleName(object prefab) => (prefabOutpostInfo.GetValue(prefab) as SubmarineInfo)?.Name ?? "?";
+
+        static void LogLeftOut(object prefab, string reason)
+        {
+            string text = "new module left out of the colours and snaps: " + ModuleName(prefab) + ": " + reason;
+            if (leftOutLogged.Add(text)) Log(text);
         }
 
         static PrefabData GetPrefabData(object prefab)
@@ -322,7 +362,7 @@ namespace OutpostMultiConnect
                     int pos = Convert.ToInt32(gapInfoPosition.GetValue(g));
                     int gapId = Convert.ToInt32(gapInfoGapId.GetValue(g));
                     bool horiz = pos == 1 || pos == 2;
-                    gapsList.Add(new PrefabGap(gapId, GameView.BoxOf(rect, Vector2.Zero), horiz, pos));
+                    gapsList.Add(new PrefabGap(gapId, GameView.BoxOf(rect, Vector2.Zero), horiz));
                 }
             }
             var flags = new List<string>();
@@ -338,7 +378,7 @@ namespace OutpostMultiConnect
         }
 
         // Builds a PairRules view from placedBase plus the DLC's pending modules (in DLC order) and optional ghost
-        // (last). When pendingGeometryOn is false, adds only PendingGapIds (matching v0.1.1 behaviour).
+        // (last). When pendingGeometryOn is false it adds only PendingGapIds, so those doorways stay out of pairs.
         static BuiltView BuildView(object ui, OutpostRec placedBase, object overridePending = null,
             double? overridePendingLength = null, GhostSpec ghost = null)
         {
@@ -347,26 +387,47 @@ namespace OutpostMultiConnect
             int nextModuleIndex = rec.Modules.Count > 0 ? rec.Modules.Max(m => m.Index) + 1 : 0;
             int nextEntityId = PrefabGeometry.FirstSyntheticId;
 
-            // Adds one not-yet-built module. A prefab that cannot be read is logged once and left out, so it does not
-            // turn off the colours and snaps of every other module.
+            // Adds one not-yet-built module. One that cannot be added is logged once and left out, so it does not turn
+            // off the colours and snaps of every other module. Only an unreadable prefab is never tried again.
             bool TryAdd(object prefab, Gap targetGap, Func<(int thisGapId, int side, double length)> read,
                 out int moduleIndex, out Dictionary<int, int> gapMap)
             {
                 moduleIndex = nextModuleIndex;
                 gapMap = null;
                 if (unreadablePrefabs.Contains(prefab)) return false;
+                PrefabData prefabData;
+                try
+                {
+                    prefabData = GetPrefabData(prefab);
+                }
+                catch (Exception e)
+                {
+                    unreadablePrefabs.Add(prefab);
+                    LogLeftOut(prefab, "could not read its file: " + e);
+                    return false;
+                }
+                if (prefabData == null)
+                {
+                    LogLeftOut(prefab, "no rooms or doorways found in its file");
+                    return false;
+                }
                 try
                 {
                     if (!GameView.TryFindTargetGap(rec, targetGap.ID, out int? parentIdx, out Box targetGapBox,
                         out Box? parentHullBox))
                     {
+                        LogLeftOut(prefab, "the doorway it attaches to was not found");
                         return false;
                     }
                     var (thisGapId, side, length) = read();
-                    ModuleRec m = PrefabGeometry.BuildModuleRec(GetPrefabData(prefab), moduleIndex, parentIdx,
+                    ModuleRec m = PrefabGeometry.BuildModuleRec(prefabData, moduleIndex, parentIdx,
                         targetGapBox, parentHullBox, targetGap.ID, thisGapId, side, length, ref nextEntityId,
                         out var docks, out gapMap);
-                    if (m == null) return false;
+                    if (m == null)
+                    {
+                        LogLeftOut(prefab, "its own attached doorway was not found");
+                        return false;
+                    }
                     rec.Modules.Add(m);
                     rec.Docks.AddRange(docks);
                     nextModuleIndex++;
@@ -374,8 +435,7 @@ namespace OutpostMultiConnect
                 }
                 catch (Exception e)
                 {
-                    unreadablePrefabs.Add(prefab);
-                    Log("new module left out of the colours and snaps, could not read " + prefab + ": " + e.Message);
+                    LogLeftOut(prefab, "could not work out its position: " + e);
                     return false;
                 }
             }
@@ -422,7 +482,7 @@ namespace OutpostMultiConnect
             return management == null ? null : managementBuilderUI.GetValue(management);
         }
 
-        // UI validation (B7) -------------------------------------------------------------------------------------
+        // UI validation ------------------------------------------------------------------------------------------
         static bool RunUIChecks(object ui, GUIComponent element, Gap targetGap, out string reason)
         {
             if ((bool)uiOverlapsOtherModules.Invoke(ui, new object[] { element, targetGap }))
@@ -449,10 +509,10 @@ namespace OutpostMultiConnect
             out string reason)
         {
             Point saved = element.RectTransform.ScreenSpaceOffset;
-            var shift = new Point((int)Math.Round(dx * scale), (int)Math.Round(-dy * scale));
+            var (x, y) = PairRules.ScreenShift(dx, dy, scale);
             try
             {
-                element.RectTransform.ScreenSpaceOffset = saved + shift;
+                element.RectTransform.ScreenSpaceOffset = saved + new Point(x, y);
                 element.RectTransform.RecalculateChildren(false);
                 return RunUIChecks(ui, element, targetGap, out reason);
             }
@@ -489,7 +549,14 @@ namespace OutpostMultiConnect
             if (!snapOn) return;
             try
             {
-                SnapOnRelease(module);
+                try
+                {
+                    SnapOnRelease(module);
+                }
+                catch (Exception e) when (DropPendingGeometry(e))
+                {
+                    SnapOnRelease(module); // it moves the modules last, so the failed try moved nothing
+                }
             }
             catch (Exception e)
             {
@@ -515,9 +582,9 @@ namespace OutpostMultiConnect
                 return;
             }
             bool alongX = module.ThisGap.IsHorizontal;
-            BuiltView built = BuildView(ui, GameView.Read(outpost));
+            BuiltView built = BuildView(ui, ReadOutpost(ui, outpost));
             var movingIndices = new HashSet<int>(moving.Select(m => m.Index));
-            // Pending modules attached to a moved module move with it (B9).
+            // Pending modules attached to a moved module move with it.
             if (pendingGeometryOn && uiPendingModulesToMove.GetValue(ui) is IEnumerable movingPending)
             {
                 foreach (object pm in movingPending)
@@ -554,7 +621,7 @@ namespace OutpostMultiConnect
             Log(PairRules.SnapMessage(name, snap));
         }
 
-        // Placement snap (B6) ------------------------------------------------------------------------------------
+        // Placement snap -----------------------------------------------------------------------------------------
         // Prefix on OutpostBuilder.TryPlaceModule(outpostData, module, thisGap, targetGap, hallwayLength, ...).
         static void SnapPlacePrefix(object __1, object __2, Gap __3, ref float __4)
         {
@@ -581,60 +648,80 @@ namespace OutpostMultiConnect
             var ghostElement = uiModulePlacementElement.GetValue(ui) as GUIComponent;
             if (outpost == null || ghostElement == null) return;
 
-            PrefabData pdata = GetPrefabData(prefab);
-            string name = pdata?.Name ?? "?";
-            int thisGapId = Convert.ToInt32(gapInfoGapId.GetValue(thisGap));
-            int side = (int)OutpostGenerator.GetGapPosition(targetGap);
-            bool alongX = targetGap.IsHorizontal;
-            var spec = new GhostSpec
+            string name = ModuleName(prefab);
+            // A snap the player was not shown would put the module somewhere other than the preview.
+            if (!liveMarkersOn || hoverDecision == null)
             {
-                Prefab = prefab,
-                ThisGapId = thisGapId,
-                TargetGap = targetGap,
-                SideToAttachTo = side,
-                HallwayLength = hallwayLength,
-            };
-            BuiltView built = BuildView(ui, GameView.Read(outpost), ghost: spec);
-            if (!built.GhostModuleIndex.HasValue) return;
-
+                Log("no snap for " + name + ": the placement preview is not working");
+                return;
+            }
             float scale = (float)uiMinimapScale.GetValue(ui) * (float)uiZoom.GetValue(ui);
-            if (scale <= 0f) return;
-            Snap snap;
-            double newLength;
-            if (hoverSnap is var (gapId, ownGapId, rawLength, snappedLength, shown) && gapId == targetGap.ID
-                && ownGapId == thisGapId && Math.Abs(rawLength - hallwayLength) * scale <= HoverTolerance)
+            if (scale <= 0f)
             {
-                snap = shown;
-                newLength = snappedLength;
+                Log("no snap for " + name + ": the map's scale could not be read");
+                return;
             }
-            else
+            int thisGapId = Convert.ToInt32(gapInfoGapId.GetValue(thisGap));
+            PlaceDecision decision = hoverDecision;
+            if (decision.TargetGapId != targetGap.ID || decision.ThisGapId != thisGapId
+                || !PairRules.IsHoveredSpot(decision.RawLength, hallwayLength, scale))
             {
-                snap = PairRules.FindSnap(built.View, new HashSet<int> { built.GhostModuleIndex.Value }, alongX,
-                    out string whyNot, PairRules.NEAR_MISALIGN, allowDown: true);
-                if (snap == null)
+                // The mouse moved on in the frame of the click: decide for the new spot, as the next frame would have.
+                var spec = new GhostSpec
                 {
-                    Log("no snap for " + name + ": " + whyNot);
-                    return;
-                }
-                newLength = hallwayLength + (alongX ? snap.Dx : snap.Dy);
+                    Prefab = prefab,
+                    ThisGapId = thisGapId,
+                    TargetGap = targetGap,
+                    SideToAttachTo = (int)OutpostGenerator.GetGapPosition(targetGap),
+                    HallwayLength = hallwayLength,
+                };
+                decision = DecidePlacement(ui, BuildView(ui, ReadOutpost(ui, outpost), ghost: spec), spec, ghostElement, scale);
             }
-            double d = newLength - hallwayLength;
-            double outward = PairRules.OutwardHallwayLength(side, newLength);
-            if (!PairRules.IsHallwayLengthValid(outward))
+            if (decision.Snap == null)
             {
-                Log($"no snap for {name}: its hallway would be {outward:0} px long (allowed 0 to 2500)");
+                Log("no snap for " + name + ": " + decision.WhyNot);
                 return;
             }
-            if (CheckGhostUIBlocked(ui, ghostElement, targetGap, alongX ? d : 0, alongX ? 0 : d, scale, out string blockReason))
-            {
-                Log("no snap for " + name + ": lining up with " + snap.Other.Name + " " + blockReason);
-                return;
-            }
-            hallwayLength = (float)newLength;
-            Log(PairRules.SnapMessage(name, snap));
+            hallwayLength = (float)decision.SnappedLength;
+            Log(PairRules.SnapMessage(name, decision.Snap));
         }
 
-        // Pending-module drag snap (B6) --------------------------------------------------------------------------
+        // The snap for a new module at spec's spot, or why there is none. ghostElement must be at that spot.
+        static PlaceDecision DecidePlacement(object ui, BuiltView built, GhostSpec spec, GUIComponent ghostElement, float scale)
+        {
+            var decision = new PlaceDecision
+            {
+                TargetGapId = spec.TargetGap.ID,
+                ThisGapId = spec.ThisGapId,
+                RawLength = spec.HallwayLength,
+                SnappedLength = spec.HallwayLength,
+            };
+            if (!built.GhostModuleIndex.HasValue)
+            {
+                decision.WhyNot = "its doorways could not be read";
+                return decision;
+            }
+            Snap snap = PairRules.FindSnap(built.View, new HashSet<int> { built.GhostModuleIndex.Value },
+                spec.TargetGap.IsHorizontal, out decision.WhyNot, PairRules.NEAR_MISALIGN, allowDown: true);
+            if (snap == null) return decision;
+            double snapped = spec.HallwayLength + (spec.TargetGap.IsHorizontal ? snap.Dx : snap.Dy);
+            if (!PairRules.IsPendingHallwayLengthValid(spec.SideToAttachTo, snapped))
+            {
+                double outward = PairRules.OutwardHallwayLength(spec.SideToAttachTo, snapped);
+                decision.WhyNot = $"its hallway would be {outward:0} px long (allowed 0 to 2500)";
+                return decision;
+            }
+            if (CheckGhostUIBlocked(ui, ghostElement, spec.TargetGap, snap.Dx, snap.Dy, scale, out string blockReason))
+            {
+                decision.WhyNot = "lining up with " + snap.Other.Name + " " + blockReason;
+                return decision;
+            }
+            decision.Snap = snap;
+            decision.SnappedLength = snapped;
+            return decision;
+        }
+
+        // Pending-module drag snap -------------------------------------------------------------------------------
         // Prefix on OutpostBuilder.ClientWriteMovePendingOutpostModule(outpostData, module).
         static void SnapPendingPrefix(object __1)
         {
@@ -666,13 +753,17 @@ namespace OutpostMultiConnect
                 {
                     return;
                 }
-                string name = GetPrefabData(prefab)?.Name ?? "?";
+                string name = ModuleName(prefab);
                 int side = Convert.ToInt32(pendingSideToAttachTo.GetValue(pendingModule));
                 double currentLength = Convert.ToDouble(pendingHallwayLength.GetValue(pendingModule));
                 bool alongX = targetGap.IsHorizontal;
 
-                BuiltView built = BuildView(ui, GameView.Read(outpost));
-                if (!built.PendingModuleIndices.TryGetValue(pendingModule, out int modIdx)) return;
+                BuiltView built = BuildView(ui, ReadOutpost(ui, outpost));
+                if (!built.PendingModuleIndices.TryGetValue(pendingModule, out int modIdx))
+                {
+                    Log("no snap for " + name + ": its doorways could not be read");
+                    return;
+                }
 
                 Snap snap = PairRules.FindSnap(built.View, new HashSet<int> { modIdx }, alongX,
                     out string whyNot, PairRules.NEAR_MISALIGN, allowDown: true);
@@ -690,7 +781,11 @@ namespace OutpostMultiConnect
                     return;
                 }
                 float scale = (float)uiMinimapScale.GetValue(ui) * (float)uiZoom.GetValue(ui);
-                if (scale <= 0f || miniMap.Rect.Width <= 0 || miniMap.Rect.Height <= 0) return;
+                if (scale <= 0f || miniMap.Rect.Width <= 0 || miniMap.Rect.Height <= 0)
+                {
+                    Log("no snap for " + name + ": the map's scale could not be read");
+                    return;
+                }
                 if (CheckPendingUIBlocked(ui, element, targetGap, snap.Dx, snap.Dy, scale, miniMap, out string blockReason))
                 {
                     Log("no snap for " + name + ": lining up with " + snap.Other.Name + " " + blockReason);
@@ -706,7 +801,7 @@ namespace OutpostMultiConnect
             }
         }
 
-        // Doorway squares (B4) -----------------------------------------------------------------------------------
+        // Doorway squares ----------------------------------------------------------------------------------------
         // CreateMiniMap rebuilds every square from scratch, so this runs after each rebuild.
         static void MiniMapPostfix(object __instance)
         {
@@ -714,7 +809,16 @@ namespace OutpostMultiConnect
             if (!markersOn) return;
             try
             {
-                Decorate(__instance);
+                try
+                {
+                    Decorate(__instance);
+                }
+                catch (Exception e) when (DropPendingGeometry(e))
+                {
+                    foreach (var entry in vanillaAppearances) ApplyAppearance(entry.Key, entry.Value);
+                    ClearMiniMapState();
+                    Decorate(__instance);
+                }
             }
             catch (Exception e)
             {
@@ -736,7 +840,7 @@ namespace OutpostMultiConnect
                 return;
             }
             if (outpost == null) return;
-            cachedPlacedBase = GameView.Read(outpost);
+            cachedPlacedBase = ReadOutpost(ui, outpost);
             cachedMiniMapUI = ui;
 
             BuiltView built = BuildView(ui, cachedPlacedBase);
@@ -748,7 +852,7 @@ namespace OutpostMultiConnect
             }
 
             var (accepted, near) = PairRules.FindPairs(built.View);
-            ApplyPairColours(allBoxes, accepted, near, trackLive: false);
+            ApplyPairColours(allBoxes, accepted, near);
 
             foreach (GUIComponent comp in vanillaAppearances.Keys)
             {
@@ -812,8 +916,7 @@ namespace OutpostMultiConnect
             }
         }
 
-        static void ApplyPairColours(Dictionary<int, GUIComponent> boxes, List<Pair> accepted, List<Pair> near,
-            bool trackLive)
+        static void ApplyPairColours(Dictionary<int, GUIComponent> boxes, List<Pair> accepted, List<Pair> near)
         {
             var green = new HashSet<int>();
             // An orphan pair (a side hallway at one end only) is green too: the Lua removes the orphan hallway on the
@@ -837,13 +940,11 @@ namespace OutpostMultiConnect
                 {
                     SetColour(entry.Value, GUIStyle.Green);
                     entry.Value.ToolTip = string.Empty;
-                    if (trackLive) liveTouched.Add(entry.Value);
                 }
                 else if (red.TryGetValue(entry.Key, out string text))
                 {
                     SetColour(entry.Value, GUIStyle.Red);
                     entry.Value.ToolTip = text;
-                    if (trackLive) liveTouched.Add(entry.Value);
                 }
             }
         }
@@ -889,7 +990,7 @@ namespace OutpostMultiConnect
             element.DisabledColor = colour;
         }
 
-        // Live preview while placing or dragging a pending module (B5, B6 hover, B8 live strips) -----------------
+        // Live preview while placing or dragging a pending module -----------------------------------------------
         static void UpdateMiniMapPostfix(object __instance)
         {
             if (!liveMarkersOn) return;
@@ -927,7 +1028,11 @@ namespace OutpostMultiConnect
             }
             else if (liveActive)
             {
+                bool wasDrag = !liveIsGhost;
                 RestoreRestingState();
+                // The builder does not redraw its map after a pending-module drag, and the resting colours are from
+                // before it.
+                if (wasDrag) uiRecreateMiniMap?.SetValue(ui, true);
             }
         }
 
@@ -980,12 +1085,8 @@ namespace OutpostMultiConnect
 
             float scale = (float)uiMinimapScale.GetValue(ui) * (float)uiZoom.GetValue(ui);
             if (scale <= 0f) return;
-            double rawLength = horizontal
-                ? (thisGapElement.Center.X - ghostHighlight.Center.X) / scale
-                : -(thisGapElement.Center.Y - ghostHighlight.Center.Y) / scale;
-            rawLength = (side == 1 || side == 4)
-                ? Math.Clamp(rawLength, 0.0, PairRules.MAX_HALLWAY_LENGTH)
-                : Math.Clamp(rawLength, -PairRules.MAX_HALLWAY_LENGTH, 0.0);
+            double rawLength = PairRules.GhostHallwayLength(side, thisGapElement.Center.X - ghostHighlight.Center.X,
+                thisGapElement.Center.Y - ghostHighlight.Center.Y, scale);
             bool vanillaBlocked = ghostElement.OutlineColor == GUIStyle.Red;
 
             string key = $"G:{targetGap.ID}:{thisGapId}:{Math.Round(rawLength, 1)}:{vanillaBlocked}:{placeSnapOn}";
@@ -1008,28 +1109,29 @@ namespace OutpostMultiConnect
             BuiltView built = BuildView(ui, cachedPlacedBase, ghost: spec);
             cachedGhostHasSnap = false;
             cachedGhostSnapDx = cachedGhostSnapDy = 0;
-            hoverSnap = null;
+            hoverDecision = null;
 
-            if (placeSnapOn && !vanillaBlocked && built.GhostModuleIndex.HasValue)
+            if (placeSnapOn)
             {
-                Snap snap = PairRules.FindSnap(built.View, new HashSet<int> { built.GhostModuleIndex.Value },
-                    horizontal, out _, PairRules.NEAR_MISALIGN, allowDown: true);
-                if (snap != null)
-                {
-                    double d = horizontal ? snap.Dx : snap.Dy;
-                    double snappedLength = rawLength + d;
-                    if (PairRules.IsPendingHallwayLengthValid(side, snappedLength)
-                        && !CheckGhostUIBlocked(ui, ghostElement, targetGap, snap.Dx, snap.Dy, scale, out _))
+                PlaceDecision decision = vanillaBlocked
+                    ? new PlaceDecision
                     {
-                        cachedGhostHasSnap = true;
-                        cachedGhostSnapDx = snap.Dx;
-                        cachedGhostSnapDy = snap.Dy;
-                        hoverSnap = (targetGap.ID, thisGapId, rawLength, snappedLength, snap);
-                        spec.HallwayLength = snappedLength;
-                        built = BuildView(ui, cachedPlacedBase, ghost: spec);
-                        ApplyScreenShift(ghostElement, snap.Dx, snap.Dy, scale);
+                        TargetGapId = targetGap.ID,
+                        ThisGapId = thisGapId,
+                        RawLength = rawLength,
+                        WhyNot = "the builder did not allow the spot in the preview",
                     }
+                    : DecidePlacement(ui, built, spec, ghostElement, scale);
+                if (decision.Snap != null)
+                {
+                    cachedGhostHasSnap = true;
+                    cachedGhostSnapDx = decision.Snap.Dx;
+                    cachedGhostSnapDy = decision.Snap.Dy;
+                    spec.HallwayLength = decision.SnappedLength;
+                    built = BuildView(ui, cachedPlacedBase, ghost: spec);
+                    ApplyScreenShift(ghostElement, decision.Snap.Dx, decision.Snap.Dy, scale);
                 }
+                hoverDecision = decision;
             }
 
             ApplyLiveState(ui, gapElements, built, ghostElement, key);
@@ -1064,6 +1166,7 @@ namespace OutpostMultiConnect
             if (liveActive && key == liveKey) return;
 
             cachedGhostHasSnap = false;
+            hoverDecision = null;
             BuiltView built = BuildView(ui, cachedPlacedBase, overridePending: movingPending, overridePendingLength: liveLength);
             ApplyLiveState(ui, gapElements, built, null, key);
         }
@@ -1075,14 +1178,14 @@ namespace OutpostMultiConnect
             // during the move stops looking green/red while the move is in progress.
             foreach (var entry in vanillaAppearances) ApplyAppearance(entry.Key, entry.Value);
             foreach (var entry in ghostVanillaAppearances) ApplyAppearance(entry.Key, entry.Value);
-            liveTouched.Clear();
 
             var boxes = CollectDoorwayBoxes(ui, gapElements, built, ghostElement, captureVanilla: false);
             var (accepted, near) = PairRules.FindPairs(built.View);
-            ApplyPairColours(boxes, accepted, near, trackLive: true);
+            ApplyPairColours(boxes, accepted, near);
             CollectPlannedHallways(accepted, boxes, livePlannedHallways);
 
             liveActive = true;
+            liveIsGhost = ghostElement != null;
             liveKey = key;
         }
 
@@ -1090,11 +1193,10 @@ namespace OutpostMultiConnect
         {
             foreach (var entry in restingAppearances) ApplyAppearance(entry.Key, entry.Value);
             RestoreGhostVanilla();
-            liveTouched.Clear();
             livePlannedHallways.Clear();
             liveActive = false;
             liveKey = null;
-            hoverSnap = null;
+            hoverDecision = null;
             cachedGhostHasSnap = false;
             cachedGhostSnapDx = cachedGhostSnapDy = 0;
         }
@@ -1108,8 +1210,8 @@ namespace OutpostMultiConnect
 
         static void ApplyScreenShift(GUIComponent element, double dx, double dy, float scale)
         {
-            var shift = new Point((int)Math.Round(dx * scale), (int)Math.Round(-dy * scale));
-            element.RectTransform.ScreenSpaceOffset += shift;
+            var (x, y) = PairRules.ScreenShift(dx, dy, scale);
+            element.RectTransform.ScreenSpaceOffset += new Point(x, y);
             element.RectTransform.RecalculateChildren(false);
         }
 
@@ -1157,7 +1259,7 @@ namespace OutpostMultiConnect
             return boxes;
         }
 
-        // Side hallway strips (existing blue + planned green, B8) ------------------------------------------------
+        // Side hallway strips (existing blue + planned green) ----------------------------------------------------
         // DrawMiniMap is the minimap container's draw callback, run every frame inside the container's scissor
         // rectangle (GUICustomComponent with HideElementsOutsideFrame), so the strips are clipped to the map as the
         // game's own hallways are. Each strip is drawn from the boxes' live screen rects, so it follows a drag.

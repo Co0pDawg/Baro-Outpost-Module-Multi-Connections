@@ -718,7 +718,7 @@ do
     local text = logs_text()
     has("cap: failure logged", text, "FAILED, left sealed: stub")
     has("cap: orphan logged", text, "orphan hallway at gap 60")
-    has("cap: later pair skipped", text, "skipped (prototype limit 10)")
+    has("cap: later pair skipped", text, "skipped (limit 10)")
     check("cap: orphan not attempted", not table.concat(tried, ","):find("60", 1, true))
     eq("cap: MAX_PAIRS", api.MAX_PAIRS, 10)
 end
@@ -1050,7 +1050,7 @@ do -- Hook 1 on another submarine (not a player outpost): early exit, no list ty
 end
 
 do -- A module added between InitializeLoadedModules and SubmarineBody..ctor (ProcessAdditions) gets its hallway
-   -- on that same load, and build_on_load runs once per load.
+   -- on that same load.
     new_world()
     local f_hull, f_gap = hull(FARMING_HULL), gap(FARMING_GAP)
     local farming = module(7, "FarmingModule_01", { f_hull, f_gap })
@@ -1073,11 +1073,19 @@ do -- A module added between InitializeLoadedModules and SubmarineBody..ctor (Pr
     for _, entity in ipairs(world.entities) do if entity.ID == 9720 then hall = entity end end
     check("added before body ctor: both gaps link hallway", hall and f_gap.linkedTo:Contains(hall)
         and c_gap.linkedTo:Contains(hall))
-    local candidate_lines = 0
-    for line in text:gmatch("[^\n]+") do
-        if line:find("candidate pair(s) in Research", 1, true) then candidate_lines = candidate_lines + 1 end
-    end
-    eq("added before body ctor: build_on_load ran once", candidate_lines, 1)
+end
+
+do -- The load hook says so when it gets no submarine (the game renamed the constructor's parameter), except in
+   -- multiplayer, where it does nothing anyway.
+    new_world()
+    build_hook.fn(nil, {})
+    has("load hook without a sub: logged", logs_text(), "error: ")
+    has("load hook without a sub: why", logs_text(), "no side hallways are built")
+    new_world()
+    Game.IsMultiplayer = true
+    build_hook.fn(nil, {})
+    Game.IsMultiplayer = false
+    eq("load hook without a sub, multiplayer: no log", logs_text(), "")
 end
 
 do -- A module removed between InitializeLoadedModules and SubmarineBody..ctor (ApplyPendingModuleRemovals) has its
@@ -1530,14 +1538,14 @@ do -- G1 boundary: Crew moved closer: 2 px of overlap is kept, 3 px is rebuilt.
     check("3 px overlap: old hallway gone", w.fc_hall.Removed)
 end
 
-do -- S1: Crew removed by the DLC after hook 1 (queued removals are applied then): hook 1 still sees the pair, hook 2
+do -- S1: Crew removed by something after hook 1 (the hook 2 safety net): hook 1 still sees the pair, hook 2
    -- of the same load removes the hallway, closes and seals Farming's door, and touches nothing else.
     local w = save_outpost()
     local f_door = door_in(w.f_gap, { Stuck = 0, NonInteractable = false })
     f_door.IsOpen, f_door.panel.TemporarilyLocked = true, false
     w.farming.Entities:Add(f_door.Item)
     world.generate = function() error("must not build") end
-    load_outpost(w.sub, nil, function() -- the DLC applies the queued removal of Crew
+    load_outpost(w.sub, nil, function() -- Crew goes between the two hooks
         w.c_hull:Remove()
         w.c_gap:Remove()
         w.sub.OutpostModules = List.new({ w.farming, w.admin, w.medical })

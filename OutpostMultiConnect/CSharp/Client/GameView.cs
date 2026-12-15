@@ -13,15 +13,27 @@ namespace OutpostMultiConnect
     // are read at WorldRect + that module's offset; parent-link hallway entities and side hallways where they are.
     internal static class GameView
     {
-        public static OutpostRec Read(Submarine sub)
+        // leftOut picks the modules to read as if they were gone already (queued for removal: the game removes them on
+        // the next load before the Lua looks for pairs). Their hulls, gaps and docking ports are skipped too, or
+        // PairRules would take the hulls for side hallways.
+        public static OutpostRec Read(Submarine sub, Func<PlacedModule, bool> leftOut = null)
         {
             var rec = new OutpostRec();
             var offsets = new Dictionary<int, Vector2>();
+            var skipped = new HashSet<int>();
+            var modules = new List<PlacedModule>();
             foreach (PlacedModule module in sub.OutpostModules)
             {
+                if (leftOut != null && leftOut(module))
+                {
+                    foreach (MapEntity entity in module.Entities) skipped.Add(entity.ID);
+                    foreach (MapEntity entity in module.HallwayEntities) skipped.Add(entity.ID);
+                    continue;
+                }
+                modules.Add(module);
                 foreach (MapEntity entity in module.Entities) offsets[entity.ID] = module.TemporaryMoveOffset;
             }
-            foreach (PlacedModule module in sub.OutpostModules)
+            foreach (PlacedModule module in modules)
             {
                 var m = new ModuleRec
                 {
@@ -42,15 +54,16 @@ namespace OutpostMultiConnect
             // Every hull and gap on the outpost; PairRules keeps the ones no module owns (side hallways).
             foreach (Hull hull in Hull.HullList)
             {
-                if (!hull.Removed && hull.Submarine == sub) Add(rec.OnSub, hull, null);
+                if (!hull.Removed && hull.Submarine == sub && !skipped.Contains(hull.ID)) Add(rec.OnSub, hull, null);
             }
             foreach (Gap gap in Gap.GapList)
             {
-                if (!gap.Removed && gap.Submarine == sub) Add(rec.OnSub, gap, null);
+                if (!gap.Removed && gap.Submarine == sub && !skipped.Contains(gap.ID)) Add(rec.OnSub, gap, null);
             }
             foreach (DockingPort port in DockingPort.List)
             {
-                if (port.Item != null) rec.Docks.Add(BoxOf(port.Item.WorldRect, OffsetOf(port.Item, offsets)));
+                if (port.Item == null || skipped.Contains(port.Item.ID)) continue;
+                rec.Docks.Add(BoxOf(port.Item.WorldRect, OffsetOf(port.Item, offsets)));
             }
             return rec;
         }
@@ -81,7 +94,7 @@ namespace OutpostMultiConnect
                 targetGapBox = gap.Rect;
                 parentHullBox = PairRules.NearestTouchingHull(
                     module.Entities.Where(e => e.Kind == EntKind.Hull).Select(e => e.Rect),
-                    gap.Rect, out _);
+                    gap.Rect);
                 return true;
             }
             parentModuleIndex = null;

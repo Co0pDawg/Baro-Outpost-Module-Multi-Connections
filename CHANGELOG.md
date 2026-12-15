@@ -3,7 +3,7 @@
 ## 0.2.0 (2026-12-15)
 
 - Newly built modules now connect to every lined-up neighbour on the same load in which they finish building (no
-  extra reload or move afterwards), and queued removals clean up their side hallways on that same load too.
+  extra reload or move afterwards).
 - Raised the per-load build cap from 2 to 10 new side hallways, so a module with several facing neighbours connects
   to all of them in one load.
 - Builder map (optional C# part):
@@ -16,6 +16,7 @@
     placement preview shows the snapped spot while hovering so clicking keeps what you see.
   - Dragging a placed module can now snap to a pending neighbour, and pending modules attached to a dragged module
     move with it during snap checks.
+  - Modules queued for removal no longer count: nothing turns green for them, and nothing snaps to them.
 
 ## 0.1.1 (2026-12-09)
 
