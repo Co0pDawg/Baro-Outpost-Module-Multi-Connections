@@ -157,7 +157,7 @@ line.
     right at the edge of the range.
 33. Modules queued for removal: queue the removal of a module, then hover a new module so that one of its doorways
     faces it. Its doorways stay uncoloured, no green strip appears and the ghost does not jump to it. Cancel the
-    removal: the same hover now turns green and snaps.
+    removal, choose the new module again and hover the same spot: it now turns green and snaps.
 34. Built module with a waiting one: place a new module on a built module (not the airlock) and leave it waiting. Drag
     the built module: the waiting one moves with it. Then place a new module next to another built module and drag that
     built module until a doorway nearly lines up (within 24 px) with one on the waiting module. It snaps, with one
