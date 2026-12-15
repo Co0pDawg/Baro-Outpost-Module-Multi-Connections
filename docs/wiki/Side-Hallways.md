@@ -7,17 +7,21 @@ modded ones included.
 ## When hallways are built
 
 All the work happens when your player outpost loads. The mod changes nothing while you play, and nothing in the
-builder (the optional C# part only moves a module on release; see [Builder map](Builder-Map.md)).
+builder (the optional C# part only adjusts where a placed, pending or dragged module ends up; see
+[Builder map](Builder-Map.md)).
 
-On each load the mod:
+On each load, right after finished module additions and queued removals are applied (before the outpost's physics
+body is built), the mod:
 
 1. Removes side hallways that no longer fit, because a module moved or was removed.
 2. Closes small seams at the ends of the side hallways that stay.
-3. Finds every pair of doorways that pass the rules below and builds new hallways, at most two per load.
-4. Once the outpost is in place, removes the hallways of modules the game removed late in the load, reopens
-   every side hallway, and lists the near misses.
+3. Finds every pair of doorways that pass the rules below (including modules that just finished building on this
+   load) and builds new hallways, up to ten per load.
+4. Once the outpost is in place, keeps a second remove-only stale check as a safety net, reopens every side
+   hallway, and lists the near misses.
 
-Pairs left over after the first two builds connect on later loads, two at a time.
+A newly built module connects to every lined-up neighbour on that first load (no extra reload and no move
+afterwards). Pairs left over after ten builds connect on later loads, up to ten at a time.
 
 ## Which doorways connect
 
@@ -102,7 +106,7 @@ A pair can still fail when its hallway is built:
 
 Before every attempt the mod records both doorways. If the attempt fails, it removes everything the attempt
 added, puts both doorways back exactly as they were, and logs `FAILED, left sealed: <reason>`. A failed pair
-does not use one of the two builds per load, so later pairs still connect. If even the restore fails, the log
+does not use one of the ten builds per load, so later pairs still connect. If even the restore fails, the log
 line says `RESTORE FAILED` and names both doorway IDs.
 
 ## When a module moves or is removed
@@ -131,8 +135,9 @@ The reason is one of:
 A pair that still passes the rules then gets a new hallway where it is now, as any new pair does. So moving a
 module 2 px or less along the passage keeps the old hallway, and moving it 3 px rebuilds it.
 
-The game applies a module removal after the mod's first check, so the mod checks again once the outpost is in
-place. A removed module's hallway goes in the same load. That second check only removes; it never builds.
+Because the mod's first check runs after queued module removals are applied, a removed module's hallway goes in
+the same load (while the outpost is still loading). A second remove-only check once the outpost is in place stays
+as a safety net; it never builds.
 
 A doorway left without a partner is closed and sealed: its door is shut, and the mod runs the game's own lock
 pass, which the game runs only on loads where the outpost changed. A doorless opening gets back the wall pieces

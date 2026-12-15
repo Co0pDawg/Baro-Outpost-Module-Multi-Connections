@@ -64,6 +64,10 @@ namespace OutpostMultiConnect
         public List<Ent> Entities = new List<Ent>();
         public List<Ent> HallwayEntities = new List<Ent>();
         public int? ThisGapId, PreviousGapId;
+        // Builder only: true for pending modules and the placement ghost (not yet built).
+        public bool IsPending;
+        public int? ParentModuleIndex;
+        public int SideToAttachTo;
     }
 
     // What the adapter reads from the game: the modules, every hull and gap on the outpost (owned or not) and the
@@ -164,6 +168,21 @@ namespace OutpostMultiConnect
         }
 
         static bool Overlaps(Box a, Box o) => o.L < a.R && a.L < o.R && o.B < a.T && a.B < o.T;
+
+        // Builder only: the hull touching gapRect (within 3 px) whose centre is nearest gapRect's centre (same rule as
+        // OwnHull).
+        public static Box? NearestTouchingHull(IEnumerable<Box> hulls, Box gapRect)
+        {
+            Box? best = null;
+            double bestD = 0;
+            foreach (var h in hulls)
+            {
+                if (!Touches(gapRect, h, 3)) continue;
+                double d = Math.Pow(h.CX - gapRect.CX, 2) + Math.Pow(h.CY - gapRect.CY, 2);
+                if (best == null || d < bestD) { best = h; bestD = d; }
+            }
+            return best;
+        }
 
         // The module's hull that touches the gap and is nearest its centre, and how many of its hulls touch it.
         static Ent OwnHull(ModuleRec module, Ent gap, out int n)
@@ -431,15 +450,17 @@ namespace OutpostMultiConnect
             return (accepted, listed);
         }
 
-        // Builder only. The snap for a module released after a drag: among pairs between a doorway on a moving
-        // module and one on a non-moving module that are accepted, or a near miss for the offset alone, the one
-        // with the smallest offset along the drag axis, above SNAP_MIN and at most SNAP_RANGE. A pair that already
-        // has a side hallway, or an orphan hallway at one doorway, may snap: the Lua checks every side hallway again
-        // on the next load and rebuilds it if it no longer fits. Dx/Dy move the moving modules so that offset
-        // becomes 0. Null with whyNot when there is none, when it would move the modules down (the builder's own
-        // checks below a module are not re-run), or when it would leave fewer accepted pairs than before (it breaks
-        // an aligned pair).
-        public static Snap FindSnap(View view, ISet<int> movingModules, bool dragAlongX, out string whyNot)
+        // Builder only. The snap for a module released after a drag or placed: among pairs between a doorway on a
+        // moving module and one on a non-moving module that are accepted, or a near miss for the offset alone, the one
+        // with the smallest offset along the drag axis, above SNAP_MIN and at most range (SNAP_RANGE for placed
+        // modules, NEAR_MISALIGN for new/pending modules). A pair that already has a side hallway, or an orphan
+        // hallway at one doorway, may snap: the Lua checks every side hallway again on the next load and rebuilds it
+        // if it no longer fits. Dx/Dy move the moving modules so that offset becomes 0. Null with whyNot when there is
+        // none, when it would move the modules down and allowDown is false (placed-module drags do not re-run the
+        // builder's own checks below a module), or when it would leave fewer accepted pairs than before (it breaks an
+        // aligned pair).
+        public static Snap FindSnap(View view, ISet<int> movingModules, bool dragAlongX, out string whyNot,
+            double range = SNAP_RANGE, bool allowDown = false)
         {
             var (accepted, near) = FindPairs(view);
             Snap best = null;
@@ -452,7 +473,7 @@ namespace OutpostMultiConnect
                 // A left-right pair is off across the passage in y, an up-down pair in x.
                 bool offsetAlongX = !pair.Horizontal;
                 if (offsetAlongX != dragAlongX) continue;
-                if (pair.Misalign <= SNAP_MIN || pair.Misalign > SNAP_RANGE) continue;
+                if (pair.Misalign <= SNAP_MIN || pair.Misalign > range) continue;
                 if (best != null && pair.Misalign >= best.Amount) continue;
                 // Offset is b minus a: move b back by it, or a forward by it.
                 double d = bMoves ? -pair.Offset : pair.Offset;
@@ -468,10 +489,10 @@ namespace OutpostMultiConnect
             }
             if (best == null)
             {
-                whyNot = $"no facing side doorway within {F0(SNAP_RANGE)} px along the drag axis";
+                whyNot = $"no facing side doorway within {F0(range)} px along the drag axis";
                 return null;
             }
-            if (best.Dy < 0)
+            if (!allowDown && best.Dy < 0)
             {
                 whyNot = "would move down";
                 return null;
@@ -486,9 +507,10 @@ namespace OutpostMultiConnect
             return best;
         }
 
-        // The view with the moving modules' own entities moved by (dx, dy). Their parent-link hallway entities,
-        // side hallways and docking ports stay where they are.
-        static View Shifted(View view, ISet<int> movingModules, double dx, double dy)
+        // The view with the moving modules' own entities moved by (dx, dy). Placed modules' parent-link hallway
+        // entities, side hallways and docking ports stay where they are; a pending module's synthetic parent-link
+        // hallway moves with its parent when both move, or stretches/shrinks along its attach axis when only it moves.
+        internal static View Shifted(View view, ISet<int> movingModules, double dx, double dy)
         {
             Box Move(Box b) => new Box(b.L + dx, b.B + dy, b.R + dx, b.T + dy);
             Ent MoveEnt(Ent e) => new Ent
@@ -501,15 +523,44 @@ namespace OutpostMultiConnect
                 Door = e.Door == null ? null : new DoorRec { UseBetweenModules = e.Door.UseBetweenModules, ItemRect = Move(e.Door.ItemRect) },
                 LinkedTo = e.LinkedTo,
             };
+            List<Ent> ShiftPendingHallway(ModuleRec m)
+            {
+                if (m.HallwayEntities.Count == 0) return m.HallwayEntities;
+                if (m.ParentModuleIndex.HasValue && movingModules.Contains(m.ParentModuleIndex.Value))
+                {
+                    return m.HallwayEntities.Select(MoveEnt).ToList();
+                }
+                var list = new List<Ent>();
+                foreach (var e in m.HallwayEntities)
+                {
+                    Box r = e.Rect;
+                    Box next = m.SideToAttachTo switch
+                    {
+                        1 => new Box(r.L, r.B, r.R + dx, r.T),
+                        2 => new Box(r.L + dx, r.B, r.R, r.T),
+                        4 => new Box(r.L, r.B, r.R, r.T + dy),
+                        8 => new Box(r.L, r.B + dy, r.R, r.T),
+                        _ => r,
+                    };
+                    if (next.R > next.L && next.T > next.B)
+                    {
+                        list.Add(new Ent { Id = e.Id, Kind = e.Kind, Rect = next, Horizontal = e.Horizontal, Disabled = e.Disabled, LinkedTo = e.LinkedTo });
+                    }
+                }
+                return list;
+            }
             ModuleRec MoveModule(ModuleRec m) => !movingModules.Contains(m.Index) ? m : new ModuleRec
             {
                 Index = m.Index,
                 Name = m.Name,
                 Flags = m.Flags,
                 Entities = m.Entities.Select(MoveEnt).ToList(),
-                HallwayEntities = m.HallwayEntities,
+                HallwayEntities = m.IsPending ? ShiftPendingHallway(m) : m.HallwayEntities,
                 ThisGapId = m.ThisGapId,
                 PreviousGapId = m.PreviousGapId,
+                IsPending = m.IsPending,
+                ParentModuleIndex = m.ParentModuleIndex,
+                SideToAttachTo = m.SideToAttachTo,
             };
             return new View
             {
@@ -603,5 +654,44 @@ namespace OutpostMultiConnect
 
         public static bool IsHallwayLengthValid(double length) =>
             !double.IsNaN(length) && length >= -0.001 && length <= MAX_HALLWAY_LENGTH + 0.001;
+
+        // Builder only: signed HallwayLength for a pending/new module (0..2500 when SideToAttachTo is Right 1 or
+        // Top 4, -2500..0 when Left 2 or Bottom 8) turned into its outward distance from the parent gap.
+        public static double OutwardHallwayLength(int sideToAttachTo, double signedLength)
+        {
+            switch (sideToAttachTo)
+            {
+                case 1:
+                case 4:
+                    return signedLength;
+                case 2:
+                case 8:
+                    return -signedLength;
+                default:
+                    return double.NaN;
+            }
+        }
+
+        public static bool IsPendingHallwayLengthValid(int sideToAttachTo, double signedLength) =>
+            IsHallwayLengthValid(OutwardHallwayLength(sideToAttachTo, signedLength));
+
+        // Builder only: the signed HallwayLength of the placement ghost, from the screen offset (y down) of its
+        // attached doorway from the parent doorway, never inwards. It can be over MAX_HALLWAY_LENGTH: zoomed far out, the
+        // builder lets the mouse go further than that.
+        public static double GhostHallwayLength(int sideToAttachTo, double screenDx, double screenDy, double scale)
+        {
+            double length = (sideToAttachTo == 1 || sideToAttachTo == 2 ? screenDx : -screenDy) / scale;
+            return sideToAttachTo == 1 || sideToAttachTo == 4 ? Math.Max(length, 0.0) : Math.Min(length, 0.0);
+        }
+
+        // Builder only: a move in the outpost (y up) as a move on the screen (y down), in whole pixels.
+        public static (int x, int y) ScreenShift(double dx, double dy, double scale) =>
+            ((int)Math.Round(dx * scale), (int)Math.Round(-dy * scale));
+
+        // Builder only: true when a click is at the spot the preview was last worked out for. The preview's length is
+        // read from whole screen pixels, so the two are only close.
+        public const double HOVER_TOLERANCE = 3; // screen px
+        public static bool IsHoveredSpot(double hoveredLength, double clickedLength, double scale) =>
+            Math.Abs(hoveredLength - clickedLength) * scale <= HOVER_TOLERANCE;
     }
 }
