@@ -303,6 +303,17 @@ static class Program
             Eq("orphan: Farming end", found.FirstOrDefault()?.OrphanGap, 4452);
             Check("orphan: no hallway", found.Count > 0 && found[0].Hallway == null);
         }
+        { // A docked submarine's hatch opens onto a hull the game never saves: not a side hallway.
+            var w = FarmingCrew();
+            var hull = Hull(9012, 368, 830, 440, 1020);
+            var doorway = w.Farming.Entities.First(e => e.Id == 4452);
+            Check("side hallway doorway: side linked", PairRules.IsSideLinked(PairRules.OutpostView(world), doorway));
+            hull.Runtime = true;
+            Check("docking hull doorway: not side linked", !PairRules.IsSideLinked(PairRules.OutpostView(world), doorway));
+            doorway.LinkedTo.Add(hull.Id);
+            Check("docking hull linked to a doorway: not side linked",
+                !PairRules.IsSideLinked(PairRules.OutpostView(world), doorway));
+        }
         { // One doorway in two candidates (a second Crew doorway 2 px above the first): kept once.
             var w = FarmingCrew();
             w.Crew.Entities.Add(Gap(CREW_GAP, true, 0, 2, 3777));

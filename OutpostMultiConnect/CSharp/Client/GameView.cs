@@ -129,7 +129,13 @@ namespace OutpostMultiConnect
             Vector2 offset = OffsetOf(entity, offsets);
             if (entity is Hull)
             {
-                list.Add(new Ent { Id = entity.ID, Kind = EntKind.Hull, Rect = BoxOf(entity.WorldRect, offset) });
+                list.Add(new Ent
+                {
+                    Id = entity.ID,
+                    Kind = EntKind.Hull,
+                    Rect = BoxOf(entity.WorldRect, offset),
+                    Runtime = !entity.ShouldBeSaved,
+                });
             }
             else if (entity is Gap gap)
             {
