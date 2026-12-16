@@ -2,7 +2,7 @@
 
 Connects Home & Harbor outpost modules that sit side by side with facing doorways, so your player outpost is no longer a maze where every module joins only its parent. The mod builds the game's own hallway between them when the outpost loads.
 
-<!-- screenshot: docs/images/outpost-module-multi-connections.png (in-game, added later) -->
+![The outpost builder map with three side hallways drawn in blue](docs/images/outpost-module-multi-connections.png)
 
 ## Get it
 
