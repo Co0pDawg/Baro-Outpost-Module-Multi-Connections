@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 (2026-12-15)
+
+- Fixed the builder map part (optional C#) crashing the first time the outpost builder opened in 0.2.0. Existing side
+  hallways were not drawn in blue, and the green and red doorway squares, placement preview and placement snaps
+  were off for the rest of the session. The side hallways themselves were not affected.
+- The builder map no longer marks a hatch with a submarine docked to it as a blue side hallway.
+
 ## 0.2.0 (2026-12-15)
 
 - Newly built modules now connect to every lined-up neighbour on the same load in which they finish building (no

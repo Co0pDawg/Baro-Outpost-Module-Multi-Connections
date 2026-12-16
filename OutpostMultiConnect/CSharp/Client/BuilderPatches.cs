@@ -39,7 +39,9 @@ namespace OutpostMultiConnect
         struct SavedAppearance
         {
             public Color Color, OutlineColor, HoverColor, DisabledColor;
-            public LocalizedString ToolTip;
+            // RichString, not LocalizedString: the builder's doorway squares have no tooltip (null), and converting a
+            // null RichString to LocalizedString throws.
+            public RichString ToolTip;
         }
 
         sealed class GhostSpec
