@@ -1545,7 +1545,7 @@ local ok_finish, finish_err = pcall(Hook.Patch, "OutpostMultiConnect.playerOutpo
         if not ok then log("error: " .. tostring(err)) end
     end, Hook.HookMethodType.Before)
 if ok_build and ok_finish then
-    log("loaded (v0.2.0)")
+    log("loaded (v0.2.1)")
 else
     log("patch FAILED: " .. tostring(ok_build and finish_err or build_err))
 end

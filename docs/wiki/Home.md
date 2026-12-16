@@ -5,7 +5,7 @@ rooms can sit side by side with doorways facing each other and still be sealed o
 connects those doorways too. When your player outpost loads, it builds the game's own hallway between them, so
 the new link looks and works like the links the builder makes.
 
-This wiki is for players. It covers version 0.2.0.
+This wiki is for players. It covers version 0.2.1.
 
 ## Pages
 
@@ -31,7 +31,7 @@ This wiki is for players. It covers version 0.2.0.
 
 1. Back up your campaign save. A wrong connection can flood the outpost.
 2. Enable the mod and LuaCs in the Mods menu, then load your campaign. The console (F3) shows
-   `[OutpostMultiConnect] loaded (v0.2.0)`.
+   `[OutpostMultiConnect] loaded (v0.2.1)`.
 3. Dock at your player outpost. The console lists how many pairs it found, and for each new pair either
    `hallway built (N entities)` or why it failed.
 4. Run `omc_pairs` in the console to see every pair, every near miss and what to move.

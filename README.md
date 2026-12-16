@@ -30,7 +30,7 @@ Requirements:
 
 ## Testing status
 
-- **Status: early release (v0.2.0).** It builds up to ten new side hallways per load and is single player only. See [TESTING.md](TESTING.md) for the in-game checks.
+- **Status: early release (v0.2.1).** It builds up to ten new side hallways per load and is single player only. See [TESTING.md](TESTING.md) for the in-game checks.
 - Multiplayer: the mod does nothing in multiplayer.
 - The Lua pair rules and the restore path have offline tests against stub game objects (`lua tests/run_tests.lua`), and the pair-rule and snap cases run against the C# port (`dotnet run --project tests/csharp`).
 

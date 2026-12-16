@@ -1,4 +1,4 @@
-# Release checks (v0.2.0)
+# Release checks (v0.2.1)
 
 **Back up your campaign save first.** A wrong connection can flood the outpost. Saves are in
 `%LOCALAPPDATA%/Daedalic Entertainment GmbH/Barotrauma/`; copy the `.save` file somewhere safe. If your save
@@ -13,7 +13,7 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
 Checks 28 to 30 test the Lua part and work without C# too.
 
 0. Load the campaign (LuaCs runs Lua only once a game session starts, not at the main menu): the console shows
-   `[OutpostMultiConnect] loaded (v0.2.0)`.
+   `[OutpostMultiConnect] loaded (v0.2.1)`.
 1. Dock at the Research player outpost. The console shows `1 candidate pair(s)` and, for the pair,
    `hallway built (N entities)` or `FAILED, left sealed: ...` (copy the whole line), then
    `reopened (hallway already there)` for it once the outpost is in place.
@@ -66,7 +66,7 @@ Checks 28 to 30 test the Lua part and work without C# too.
     the two doorways where they are, not where they were. Walk through it both ways; no water. Moving a module
     2 px or less along the passage keeps the old hallway (no `removed` line); 3 px closer logs `overlaps ...`,
     3 px further logs `3 px away from ...`.
-14. Multiplayer: host a multiplayer campaign with the mod enabled. The mod logs `loaded (v0.2.0)` but builds
+14. Multiplayer: host a multiplayer campaign with the mod enabled. The mod logs `loaded (v0.2.1)` but builds
     nothing and logs no candidate pairs.
 15. Anything odd in the console (errors, `FAILED`, `RESTORE FAILED`, `failed:` lines, red text): paste the lines.
 
@@ -106,7 +106,7 @@ line.
     Dragging one of the modules stretches or shortens the strip with it. Clicking a box does nothing. Placing a
     new module still works on the usual orange squares; the blue boxes are not placement targets. Green and red
     squares keep their meaning (will connect, near miss).
-23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.2.0)` still
+23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.2.1)` still
     shows and checks 1 to 4 and 28 still pass (for 28, place the module lined up by eye); the builder shows no mod doorway colours, no blue/green side-hallway strips
     and no snap (the builder's own green module outlines still show).
 24. DLC update safety: after a Home & Harbor update, load once with the console open. Each renamed DLC name gives one
