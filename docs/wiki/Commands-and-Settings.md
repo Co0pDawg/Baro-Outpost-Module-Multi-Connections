@@ -40,7 +40,7 @@ it if a bug report asks for it.
 
 | Line | Means |
 |---|---|
-| `loaded (v0.2.0)` | The Lua part is running. Shown once a game session starts, not at the main menu. |
+| `loaded (v0.2.1)` | The Lua part is running. Shown once a game session starts, not at the main menu. |
 | `patch FAILED: <error>` | The mod could not hook one of the two game methods it needs. Report it. |
 | `N candidate pair(s) in <outpost>` | How many pairs pass the rules on this load. |
 | `<pair>: hallway built (N entities)` | A new side hallway was built. |
