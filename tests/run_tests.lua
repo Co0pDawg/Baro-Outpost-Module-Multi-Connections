@@ -453,7 +453,7 @@ local function load_outpost(sub, offset, between, before_body)
     finish_hook.fn(nil, { outpost = sub })
 end
 check("omc_pairs command added", commands["omc_pairs"] ~= nil)
-has("loaded line", logs_text(), "[OutpostMultiConnect] loaded (v0.2.0)")
+has("loaded line", logs_text(), "[OutpostMultiConnect] loaded (v0.2.1)")
 check("list types not left registered at load",
     not world.registered["System.Collections.Generic.List`1[[Barotrauma.PlacedModule, Barotrauma]]"]
     and not world.registered["System.Collections.Generic.List`1[[Barotrauma.MapEntity, Barotrauma]]"])

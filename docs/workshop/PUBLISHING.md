@@ -9,7 +9,7 @@ Steps that name no line number name a UI element only.
 
 - [ ] The in-game checks in [TESTING.md](../../TESTING.md) pass. Don't upload before they do.
 - [ ] The preview image is `docs/workshop/previews/outpost-multi-connect.png`: 512x512, under 1 MB (the game
-  refuses a larger file: `EnglishVanilla.xml:230`). `pwsh -NoProfile -File tools/make_preview.ps1` redraws it.
+  refuses a larger file: `EnglishVanilla.xml:230`). It is made from an in-game screenshot; `tools/make_preview.ps1` draws the older diagram and would overwrite it.
 - [ ] The source link in the description works: `https://github.com/Co0pDawg/Baro-Outpost-Module-Multi-Connections`.
 - [ ] Copy `OutpostMultiConnect/` to `<Barotrauma>/LocalMods/OutpostMultiConnect`. Replace any old copy completely,
   so the upload is exactly the repo's package.
@@ -35,7 +35,7 @@ Steps that name no line number name a UI element only.
 | "Preview Image", "Browse..." | `EnglishVanilla.xml:205-206` | `docs/workshop/previews/outpost-multi-connect.png` |
 | "Title" | `EnglishVanilla.xml:201` | Leave it: `Outpost Module Multi-Connections` |
 | "Description" | `EnglishVanilla.xml:202` | Paste all of `docs/workshop/outpost-multi-connect.bbcode` |
-| "Mod version" | `EnglishVanilla.xml:283` | Check it reads `0.1.0`, the filelist's `modversion` |
+| "Mod version" | `EnglishVanilla.xml:283` | Check it matches the filelist's `modversion` |
 | "Change note" | `EnglishVanilla.xml:211` | The text below |
 | "Tags" | `EnglishVanilla.xml:203`, `9467`, `9475` | "Outpost" and "QOL" |
 | "Visibility" | `EnglishVanilla.xml:259`, `263` | "Hidden" |

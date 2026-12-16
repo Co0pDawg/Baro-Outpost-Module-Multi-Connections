@@ -54,6 +54,8 @@ namespace OutpostMultiConnect
         public bool Disabled;
         public DoorRec Door;
         public List<int> LinkedTo = new List<int>();
+        // A hull the game makes while running and never saves, such as at a docking port with a submarine docked.
+        public bool Runtime;
     }
 
     public sealed class ModuleRec
@@ -230,8 +232,13 @@ namespace OutpostMultiConnect
             return found;
         }
 
-        // True when the gap opens onto a side hallway (a hull no module owns), by the Lua side_hulls_at test.
-        public static bool IsSideLinked(View view, Ent gap) => SideHullsAt(view, gap).Count > 0;
+        // True when the gap opens onto a side hallway (a hull no module owns), by the Lua side_hulls_at test. Runtime
+        // hulls are not side hallways: the Lua leaves them out of its hallway clusters too.
+        public static bool IsSideLinked(View view, Ent gap)
+        {
+            var at = SideHullsAt(view, gap);
+            return view.SideHulls.Any(hull => !hull.Runtime && at.Contains(hull.Id));
+        }
 
         static HashSet<int> HallwayOf(View view, IEnumerable<int> ids)
         {

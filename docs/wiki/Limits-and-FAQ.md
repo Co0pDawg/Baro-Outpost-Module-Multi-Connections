@@ -1,12 +1,12 @@
 # Limits and FAQ
 
-Version 0.2.0 is an early release. These are its limits, and answers to the questions players ask most.
+Version 0.2.1 is an early release. These are its limits, and answers to the questions players ask most.
 
 ## Limits
 
 ### Single player only
 
-In multiplayer the mod builds no side hallways. It loads and logs `loaded (v0.2.0)`, and when the outpost loads it
+In multiplayer the mod builds no side hallways. It loads and logs `loaded (v0.2.1)`, and when the outpost loads it
 lists no candidate pairs and no near misses. Each client would build its own hallway with its own entity IDs,
 and multiplayer is not designed yet. If the C# part is on, the builder map may still show green and red squares
 and green planned strips in multiplayer; nothing is built from them.
@@ -95,7 +95,7 @@ does not remove them. For an outpost without them, load a backup made before you
 
 ## Troubleshooting
 
-1. No `loaded (v0.2.0)` line: check that LuaCs is installed and enabled. LuaCs runs Lua only once a game session
+1. No `loaded (v0.2.1)` line: check that LuaCs is installed and enabled. LuaCs runs Lua only once a game session
    starts, so the line does not show at the main menu.
 2. `patch FAILED`: the mod could not hook a game method. Report it with your game version.
 3. No `builder screen part loaded (C#)` line: check that CsForBarotrauma is installed, that C# scripting is on,
