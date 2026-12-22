@@ -44,7 +44,7 @@ Open the console with F3. Every line the mod prints starts with [b][OutpostMulti
 [/list]
 
 [h2]Load order[/h2]
-Any position. The mod has no XML content.
+Any position. The mod's only XML content is one empty item file.
 
 [h2]Compatibility[/h2]
 [list]
@@ -55,17 +55,22 @@ Any position. The mod has no XML content.
 [/list]
 
 [h2]Multiplayer[/h2]
-The mod does nothing in multiplayer yet. It loads and logs its load line, but builds no side hallways and logs no pairs when the outpost loads. Single player only for now.
+[b]Early trial.[/b] Since 0.3.0 side hallways work in multiplayer campaigns. Every machine builds the outpost from the same save, so the server and every client build, reopen and remove the same side hallways in the same order; nothing about them is sent over the network. Back up the campaign save before you try it.
+[list]
+[*]The server (dedicated or the host) and every player need LuaCs and the same version of this mod, enabled. The game makes a joining player have the server's exact version, and offers the download when the server can share it (this Workshop version). A machine with the mod but without LuaCs builds no side hallways and fails the game's level check; the mod cannot detect this.
+[*]After the outpost loads, the server and each client log [i]multiplayer: N side hallways, entity IDs A-B, signature S[/i]. The server then logs [i]multiplayer: <player> matches[/i], or [i]multiplayer: MISMATCH with <player>: server S, client S[/i] when a player's outpost differs. Report a mismatch, or a [i]Level equality check failed[/i] error, with the console lines from both.
+[*][b]omc_pairs[/b] prints the same signature line, to compare between players.
+[/list]
 
 [h2]Known issues[/h2]
 [list]
-[*]0.2.1 is a new release, so back up your campaign save first.
+[*]0.3.0 is a new release, so back up your campaign save first.
 [*]Up to ten new side hallways are built per load. Any further pairs connect on later loads.
 [*]Doorways must line up within 4 px. Without the C# part there is no snap, so move the module by hand until the console's near-miss line goes away.
 [*]Placing or dragging moves a module along one axis only, so an offset across that axis cannot be snapped.
 [*]A cabinet or bracket in a side hallway that still holds items stops that hallway's removal, so those items are not dropped. Empty it first.
 [*]A Home & Harbor update may switch off parts of the C# builder help. The console names what is missing, and the side hallways still connect.
-[*]Single player only, as above.
+[*]Multiplayer is an early trial, as above.
 [/list]
 
 [h2]Source[/h2]

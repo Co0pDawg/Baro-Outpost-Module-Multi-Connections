@@ -1,10 +1,10 @@
-# Release checks (v0.2.1)
+# Release checks (v0.3.0)
 
 **Back up your campaign save first.** A wrong connection can flood the outpost. Saves are in
 `%LOCALAPPDATA%/Daedalic Entertainment GmbH/Barotrauma/`; copy the `.save` file somewhere safe. If your save
 already has side hallways from an earlier build of the mod, start from a backup made before that build.
 
-The mod builds up to **ten** new side hallways per load and does nothing in multiplayer. Report each check
+The mod builds up to **ten** new side hallways per load; multiplayer is a trial (checks 36 to 44). Report each check
 as `# pass/fail note`. Console lines start with `[OutpostMultiConnect]`; the logs land in `ConsoleLogs/`. Pairs
 are named by module (`FarmingModule_01 (module 7, gap N)`); the gap IDs in game differ from the IDs in the save.
 
@@ -13,7 +13,7 @@ Numbering changed from the previous list: old 3 → 4, 4 → 6, 5/5b → 7/7b, 6
 Checks 28 to 30 test the Lua part and work without C# too.
 
 0. Load the campaign (LuaCs runs Lua only once a game session starts, not at the main menu): the console shows
-   `[OutpostMultiConnect] loaded (v0.2.1)`.
+   `[OutpostMultiConnect] loaded (v0.3.0)`.
 1. Dock at the Research player outpost. The console shows `1 candidate pair(s)` and, for the pair,
    `hallway built (N entities)` or `FAILED, left sealed: ...` (copy the whole line), then
    `reopened (hallway already there)` for it once the outpost is in place.
@@ -66,8 +66,7 @@ Checks 28 to 30 test the Lua part and work without C# too.
     the two doorways where they are, not where they were. Walk through it both ways; no water. Moving a module
     2 px or less along the passage keeps the old hallway (no `removed` line); 3 px closer logs `overlaps ...`,
     3 px further logs `3 px away from ...`.
-14. Multiplayer: host a multiplayer campaign with the mod enabled. The mod logs `loaded (v0.2.1)` but builds
-    nothing and logs no candidate pairs.
+14. Multiplayer: see the two-player checks 36 to 44 below.
 15. Anything odd in the console (errors, `FAILED`, `RESTORE FAILED`, `failed:` lines, red text): paste the lines.
 
 ## Modded modules (after the checks above pass)
@@ -106,7 +105,7 @@ line.
     Dragging one of the modules stretches or shortens the strip with it. Clicking a box does nothing. Placing a
     new module still works on the usual orange squares; the blue boxes are not placement targets. Green and red
     squares keep their meaning (will connect, near miss).
-23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.2.1)` still
+23. C# off: disable C# scripting (or remove CsForBarotrauma) and load. `[OutpostMultiConnect] loaded (v0.3.0)` still
     shows and checks 1 to 4 and 28 still pass (for 28, place the module lined up by eye); the builder shows no mod doorway colours, no blue/green side-hallway strips
     and no snap (the builder's own green module outlines still show).
 24. DLC update safety: after a Home & Harbor update, load once with the console open. Each renamed DLC name gives one
@@ -166,3 +165,37 @@ line.
     rocket bay. The ghost does not jump there. If the spot itself is allowed, clicking logs
     `no snap for <module>: lining up with ... would place it below the airlock` (or `would overlap another module`, or
     `is blocked by a restricted module`) and the module stays where the ghost was.
+
+## Multiplayer (trial, two players)
+
+Two players in a multiplayer campaign that has the Research player outpost (a copy of the save). Use a backup.
+The server (the host, or the dedicated server) and every player need LuaCs and this mod enabled: a machine with the
+package but without LuaCs builds no side hallways and fails the level check, and the mod cannot detect it. This trial
+version is not on the Workshop, so the game cannot offer it for download: copy the same trial `OutpostMultiConnect`
+folder into `LocalMods` on every machine (the host's game, the dedicated server's folder, each player's game). Open the console (F3) on both; the server's lines are in the host's
+console (or the dedicated server's window). Each machine prints `[OutpostMultiConnect] loaded (v0.3.0)`.
+
+36. Load: the host starts a round at the player outpost. Both players get into the round: no
+    `Level equality check failed` error and no disconnect. Both consoles show the same `N candidate pair(s)` line and
+    the same `hallway built`, `reopened` and `removed stale side hallway` lines.
+37. Signatures: both consoles show the same
+    `multiplayer: <N> side hallways, entity IDs <first>-<last>, signature <number>` line, and the server logs
+    `multiplayer: <client name> matches` for the client (and for the host's own client), with no
+    `multiplayer: MISMATCH` line. Run `omc_pairs` on both before anyone moves a loose item in a side hallway: the
+    signature line is the same again (it covers loose items, so moving one changes it).
+38. Walk: each player walks through every side hallway both ways. No wall, no water, no pressure damage, and each
+    player sees the other walk through.
+39. Doors, ladders, oxygen: each player opens and closes both doors of a side hallway, and the other sees the
+    change; climb a ladder in an up-down side hallway; the oxygen in the hallway stays normal on both. Nobody is
+    disconnected.
+40. Save and load: end the round at the outpost (the server saves), then start the next round there. Checks 36 and
+    37 pass again, and the side hallways are still there, single, and open.
+41. Snap: in the builder, the client moves a module with the snap (check 19 or 25) so a new pair lines up, then the
+    round ends and the next one starts. Both players see the same new side hallway; check 37 passes.
+42. Late join: a player joins mid-round while the outpost is loaded. They load in without an error, the server logs
+    `multiplayer: <their name> matches`, and they can walk the side hallways.
+43. Without the mod: a player who does not have the trial package (or has an older version) tries to join. The game
+    refuses them, or offers a download only if the server can share that version, before the round; nobody joins
+    with a different version. Then a player who has the package but LuaCs disabled joins: expect
+    `Level equality check failed` for them (the mod cannot prevent it); note what happens.
+44. Dedicated server: repeat checks 36, 37 and 42 with a dedicated server and one client.
