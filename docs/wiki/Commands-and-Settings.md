@@ -16,7 +16,9 @@ Lists, for the player outpost that is loaded:
 - each pair that passes the rules, with `[hallway present]` when its side hallway is already there, or
   `[orphan hallway at gap N]` when only one of its doorways opens onto a side hallway;
 - each near miss with its reason, as on load;
-- each side hallway room: `side hallway hull <ID>`.
+- each side hallway room: `side hallway hull <ID>`;
+- the side hallways' signature: `multiplayer: <N> side hallways, entity IDs <first>-<last>, signature <number>`,
+  the same line the outpost load prints in multiplayer (see below). Compare it between players.
 
 It reads only; it changes nothing. If it fails, it prints `omc_pairs error: <error>`.
 
@@ -40,7 +42,7 @@ it if a bug report asks for it.
 
 | Line | Means |
 |---|---|
-| `loaded (v0.2.1)` | The Lua part is running. Shown once a game session starts, not at the main menu. |
+| `loaded (v0.3.0)` | The Lua part is running. Shown once a game session starts, not at the main menu. |
 | `patch FAILED: <error>` | The mod could not hook one of the two game methods it needs. Report it. |
 | `N candidate pair(s) in <outpost>` | How many pairs pass the rules on this load. |
 | `<pair>: hallway built (N entities)` | A new side hallway was built. |
@@ -53,6 +55,9 @@ it if a bug report asks for it.
 | `moved loose item N into hull M` | An item from a removed hallway was moved into a module. |
 | `skipped unowned hull <ID>: inside <module>'s hull bounds, not a side hallway` | A room no module owns, inside a module. Left alone. |
 | `unowned cluster at hull <ID> left alone (not shaped like a side hallway)` | Something bigger than a hallway that no module owns. Left alone. |
+| `multiplayer: <N> side hallways, entity IDs <first>-<last>, signature <number>` | Multiplayer only, on the server and each client: the side hallways this machine has. Every player's line should be the same. |
+| `multiplayer: <player> matches` | Multiplayer, server only: that player's side hallways are the same as the server's. |
+| `multiplayer: <outpost> was not loaded just now, nothing done` | Multiplayer: the outpost became yours mid-round. The mod waits for the next load. |
 
 ### Lines to report
 
@@ -69,6 +74,8 @@ These mean something went wrong. Copy the whole line into your bug report.
 | `<step> failed: <error>` | One finishing step failed; the rest still ran. |
 | `error: <error>` | A whole load step failed. |
 | `could not register <type>: <error>` | LuaCs could not expose a game type the mod uses. |
+| `multiplayer: MISMATCH with <player>: server <number>, client <number>` | That player's side hallways differ from the server's. Report it with the console lines of both. |
+| `multiplayer: could not read a client's signature: <error>` or `multiplayer: could not listen for client signatures: <error>` | The multiplayer check could not run. The side hallways are not affected. |
 
 The builder screen's own log lines are on the [Builder map](Builder-Map.md) page.
 

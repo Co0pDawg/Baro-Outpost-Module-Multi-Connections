@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lua-only (LuaCs). Lua/Autorun/init.lua runs for this package when it is enabled. Needs Home & Harbor. -->
-<contentpackage name="Outpost Module Multi-Connections" modversion="0.2.1" gameversion="1.15.38.1" corepackage="false" steamworkshopid="3852987100">
+<!-- LuaCs mod. Lua/Autorun/init.lua runs for this package when it is enabled. Needs Home & Harbor. -->
+<!-- multiplayer-sync.xml is an empty item file (no items, so it changes nothing in game). A server makes clients match
+     only the packages that list a file of a multiplayer-synced type. Item files are synced; Other files (and the other
+     hashless types) and Text files are not. With this file every player in a multiplayer game needs this
+     exact package (same modversion and files) or is asked to download it. The package hash covers the listed files,
+     the name and the modversion, not the Lua, so raise modversion with every release. -->
+<contentpackage name="Outpost Module Multi-Connections" modversion="0.3.0" gameversion="1.15.38.1" corepackage="false" steamworkshopid="3852987100">
+  <Item file="%ModDir%/multiplayer-sync.xml" />
 </contentpackage>
