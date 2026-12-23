@@ -16,6 +16,7 @@ Requirements:
 
 - Barotrauma **1.15.38.1** with the **Home & Harbor** DLC. The mod contains no DLC code and does nothing without it.
 - **LuaCs (Lua For Barotrauma)**, installed and enabled.
+- Multiplayer (an early trial): the server (dedicated or the host) and every player need LuaCs and the same version of this mod, enabled. For this trial every player copies the same trial package into `LocalMods` by hand (see below).
 - Optional: **CsForBarotrauma** (LuaCs with C# scripting on), for the outpost builder help only. Without it the side hallways still connect. The first time a mod with C# loads, LuaCs asks whether to run its C# code. That code runs with full access to your computer, so allow it only if you trust the mod.
 
 **Back up your campaign save first.** A wrong connection can flood the outpost.
@@ -30,13 +31,36 @@ Requirements:
 
 ## Testing status
 
-- **Status: early release (v0.2.1).** It builds up to ten new side hallways per load and is single player only. See [TESTING.md](TESTING.md) for the in-game checks.
-- Multiplayer: the mod does nothing in multiplayer.
+- **Status: early release (v0.3.0).** It builds up to ten new side hallways per load. Multiplayer is an early trial. See [TESTING.md](TESTING.md) for the in-game checks, including a two-player plan.
 - The Lua pair rules and the restore path have offline tests against stub game objects (`lua tests/run_tests.lua`), and the pair-rule and snap cases run against the C# port (`dotnet run --project tests/csharp`).
+
+## Multiplayer (early trial)
+
+Every machine in a multiplayer game builds the outpost itself from the same campaign save; the outpost is not sent
+over the network. So the server and every client run the mod's two load steps, doing the same things in the same
+order on the same data, and the new hallways get the same entity IDs everywhere, as the game's own parent-link
+hallways do.
+
+- **Same mod on every machine.** A Lua-only package has no content files, and the game makes clients match only the
+  packages that have a file of a multiplayer-synced type. So `filelist.xml` lists `multiplayer-sync.xml`, an empty
+  item file (`<Items>` with no items) that changes nothing in game. `Item` files are synced; `Other` files (and the
+  other hashless types) and `Text` files are not, so neither would do. With it, a joining player must have the
+  server's exact package. The game offers to download it only when the server can share that version (a published
+  Workshop version, or a server that allows mod downloads); for this unpublished trial, every player copies the
+  same trial package into `LocalMods` by hand. The package hash covers the listed files, the mod's name and its
+  `modversion`, not the Lua, so every release raises `modversion`.
+- **LuaCs on every machine.** The server (dedicated or the host) and every player need LuaCs and this mod enabled. A machine that has the package but not LuaCs builds no side hallways, and the game then fails that player's level check (`Level equality check failed`); the mod cannot detect this.
+- **Log lines to check.** After the outpost loads, the server and each client log
+  `multiplayer: <N> side hallways, entity IDs <first>-<last>, signature <number>`. Each client sends its signature to
+  the server, which logs `multiplayer: <player> matches` or
+  `multiplayer: MISMATCH with <player>: server <number>, client <number>`. `omc_pairs` prints the same signature
+  line. A client that fails to start the round with `Level equality check failed` is out of step with the server.
+- If the outpost becomes yours mid-round, the mod does nothing until the next load
+  (`multiplayer: <outpost> was not loaded just now, nothing done`).
 
 ## Known issues
 
-- Single player only, and up to ten new side hallways per load.
+- Multiplayer is an early trial (see above), and up to ten new side hallways are built per load.
 - A pair can still fail when the hallway is built (no hallway module fits, or the game's hallway code stops early). The mod then removes everything the attempt added, puts both doorways back as they were, and logs `FAILED, left sealed: <reason>`; a failed pair does not use up one of the ten slots.
 - More in [docs/reference.md](docs/reference.md) and the wiki's [Limits and FAQ](docs/wiki/Limits-and-FAQ.md).
 

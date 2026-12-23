@@ -1,15 +1,33 @@
 # Limits and FAQ
 
-Version 0.2.1 is an early release. These are its limits, and answers to the questions players ask most.
+Version 0.3.0 is an early release. These are its limits, and answers to the questions players ask most.
 
 ## Limits
 
-### Single player only
+### Multiplayer is an early trial
 
-In multiplayer the mod builds no side hallways. It loads and logs `loaded (v0.2.1)`, and when the outpost loads it
-lists no candidate pairs and no near misses. Each client would build its own hallway with its own entity IDs,
-and multiplayer is not designed yet. If the C# part is on, the builder map may still show green and red squares
-and green planned strips in multiplayer; nothing is built from them.
+Since 0.3.0 the side hallways work in multiplayer campaigns, as a trial. Every machine builds the outpost itself
+from the same save, so the server and every client build, reopen and remove the same side hallways in the same
+order, and nothing about them is sent over the network.
+
+- The server (dedicated or the host) and every player need LuaCs and the same version of this mod, enabled. The mod
+  lists one synced file (an empty item file), so the game itself makes a joining player have the server's exact
+  version. It offers to download it only when the server can share that version (a published Workshop version, or a
+  server that allows mod downloads); for this trial, every player copies the same trial package into `LocalMods` by
+  hand.
+- A machine that has the package but not LuaCs builds no side hallways, and the game then fails that player's level
+  check (`Level equality check failed`). The mod cannot detect this.
+- After the outpost loads, the server and each client log
+  `multiplayer: <N> side hallways, entity IDs <first>-<last>, signature <number>`. Each client sends its signature
+  to the server, which logs `multiplayer: <player> matches`, or
+  `multiplayer: MISMATCH with <player>: server <number>, client <number>`. A mismatch means that player's outpost
+  differs from the server's: report it with both lines.
+- A player whose game fails to load the round with `Level equality check failed` is out of step with the server.
+  Report it with the console lines from both.
+- If the outpost becomes yours in the middle of a round, the mod does nothing until the next load and logs
+  `multiplayer: <outpost> was not loaded just now, nothing done`.
+
+Back up the campaign save before trying it in multiplayer.
 
 ### Ten new hallways per load
 
@@ -47,7 +65,7 @@ hallways still connect. See [Builder map](Builder-Map.md).
 ### Other mods
 
 Another mod that changes how player outposts load, or the Home & Harbor builder screen, may conflict with this
-one. The mod overrides no items or outpost modules and has no XML content, so its load order does not matter.
+one. The mod overrides no items or outpost modules; its one item file is empty, so its load order does not matter.
 
 ## FAQ
 
@@ -95,7 +113,7 @@ does not remove them. For an outpost without them, load a backup made before you
 
 ## Troubleshooting
 
-1. No `loaded (v0.2.1)` line: check that LuaCs is installed and enabled. LuaCs runs Lua only once a game session
+1. No `loaded (v0.3.0)` line: check that LuaCs is installed and enabled. LuaCs runs Lua only once a game session
    starts, so the line does not show at the main menu.
 2. `patch FAILED`: the mod could not hook a game method. Report it with your game version.
 3. No `builder screen part loaded (C#)` line: check that CsForBarotrauma is installed, that C# scripting is on,

@@ -58,7 +58,7 @@ attach axis.
 |---|---|---|---|
 | New side hallways per load | n/a | 10 | Enough for a module with several facing neighbours to connect to all of them in one load. |
 | A failed build | n/a | Does not use one of the 10 | So later pairs still connect (docs/reference.md). |
-| Multiplayer | The builder works in multiplayer | Builds nothing | "Each client would build its own hallway with its own entity IDs" (code comment). |
+| Multiplayer | The builder works in multiplayer | Early trial: the server and every client build the same side hallways while the outpost loads | "every machine builds the outpost itself from the same saved XML" (code comment), as the game's own parent-link hallways are built. |
 | Queued (pending) modules | n/a | Coloured live, snapped up to 64 px, previewed with green strips, and side-connected on the same load in which they finish building | So a new module connects from its first placement with no extra reload or move afterwards. |
 
 ## Source

@@ -29,7 +29,16 @@
 -- Every attempt snapshots both doorways first. If it fails, it removes what it added and restores the snapshot, so
 -- a failed pair stays exactly as it was.
 --
--- Limits: builds at most MAX_PAIRS new hallways per load; single player only. No decompiled DLC code is copied here.
+-- Multiplayer (trial): every machine builds the outpost itself from the same saved XML, so the server and every
+-- client run both hooks, doing the same steps in the same order on the same data (no step depends on CLIENT, SERVER
+-- or the local player, and entity lists are walked in ID order), so the new entities get the same IDs and the game's
+-- synced random numbers stay in step. filelist.xml lists one synced content file, so the game makes every player
+-- have the same mod version. After hook 2 each machine logs a signature of the side hallways, and each client sends
+-- its own to the server, which logs whether they match (diagnostics only).
+--
+-- Limits: builds at most MAX_PAIRS new hallways per load. No decompiled DLC code is copied here.
+
+-- luacheck: read globals CLIENT SERVER Networking
 
 local MAX_PAIRS = 10              -- cap on new hallways per load (enough for a module with several neighbours)
 -- The builder itself places modules up to 2500 px apart with a hallway between; side links stay shorter.
@@ -73,6 +82,12 @@ local function each(collection)
         i = i + 1
         if keys[i] ~= nil then return collection[keys[i]] end
     end
+end
+
+-- Sort a list of entities by ID, in place, and return it: MapEntityList order can differ from machine to machine.
+local function sort_by_id(list)
+    table.sort(list, function(x, y) return x.ID < y.ID end)
+    return list
 end
 
 -- Count by iterating, so it works whether or not the collection exposes Count to Lua.
@@ -172,6 +187,8 @@ local function outpost_view(sub)
             end
         end
     end
+    sort_by_id(view.side_hulls)
+    sort_by_id(view.side_gaps)
     for port in each(DockingPortStatic.List) do
         if port.Item ~= nil then table.insert(view.docks, port.Item) end
     end
@@ -430,7 +447,8 @@ local function find_pairs(view)
         if x.distance + x.misalign ~= y.distance + y.misalign then
             return x.distance + x.misalign < y.distance + y.misalign
         end
-        return x.a.gap.ID < y.a.gap.ID
+        if x.a.gap.ID ~= y.a.gap.ID then return x.a.gap.ID < y.a.gap.ID end
+        return x.b.gap.ID < y.b.gap.ID
     end)
     -- Drop a pair that reuses a doorway; a pair whose corridor crosses one accepted before it is a near miss.
     local taken, accepted = {}, {}
@@ -477,7 +495,7 @@ local function all_waypoints()
     for entity in each(MapEntityStatic.MapEntityList) do
         if is_waypoint(entity) then table.insert(list, entity) end
     end
-    return list
+    return sort_by_id(list)
 end
 
 -- A waypoint in the doorway itself (vanilla matches ConnectedGap, or ConnectedDoor for a door).
@@ -701,7 +719,7 @@ local function restore(sub, snap)
             table.insert(added, entity)
         end
     end
-    for _, entity in ipairs(added) do
+    for _, entity in ipairs(sort_by_id(added)) do
         if not entity.Removed then
             local ok, err = pcall(function() entity:Remove() end)
             if not ok then
@@ -754,6 +772,21 @@ local function location_type()
     return nil
 end
 
+-- Multiplayer: the type of the location whose outpost is loading, read the same way on every machine. Level.Generate
+-- sets Level.Loaded and its StartLocation (the session's StartLocation) before it creates the outposts, and passes that
+-- Location to the DLC's LoadOutpost for the start outpost, which a full player-outpost load is (an outpost level has
+-- no end outpost). Every machine loads the same outpost only from the same Location. nil (the game then allows any
+-- hallway module) when it cannot be read.
+local function outpost_location_type()
+    local ok, found_type = pcall(function()
+        local level = Level.Loaded
+        if level == nil or level.StartLocation == nil then return nil end
+        return level.StartLocation.Type
+    end)
+    if ok then return found_type end
+    return nil
+end
+
 -- A stand-in module record that carries a real module's info and entities. The vanilla constructor marks the
 -- parent's UsedGapPositions, so the stand-in parent is a throwaway too: no real module is changed.
 local function stand_in(real, parent, gap_position)
@@ -803,7 +836,14 @@ local function build(sub, pair)
     local child = stand_in(pair.a.module, parent, pair.horizontal and GapPosition.Right or GapPosition.Top)
     child.ThisGap = pair.a.gap
     child.PreviousGap = pair.b.gap
-    local entities = OutpostGenerator.GenerateHallway(sub, location_type(), child, sub.Info.OutpostGenerationParams)
+    local hallway_location_type
+    if Game.IsMultiplayer then
+        hallway_location_type = outpost_location_type()
+    else
+        hallway_location_type = location_type()
+    end
+    local entities = OutpostGenerator.GenerateHallway(sub, hallway_location_type, child,
+        sub.Info.OutpostGenerationParams)
     -- No hull means no hallway piece fit (GenerateHallway picks from the available hallway modules, modded ones
     -- included) or the game stopped early; it may have wired junction boxes and changed both doorways already.
     local hulls, ids = {}, {}
@@ -940,8 +980,12 @@ local function side_clusters(view, sub)
         table.insert(cluster.hulls, hull)
         cluster.hull_ids[hull.ID] = true
     end
+    local on_sub = {}
     for entity in each(MapEntityStatic.MapEntityList) do
-        if not view.owned[entity.ID] and not entity.Removed and is_on_sub(entity, sub) and not is_hull(entity) then
+        if is_on_sub(entity, sub) then table.insert(on_sub, entity) end
+    end
+    for _, entity in ipairs(sort_by_id(on_sub)) do
+        if not view.owned[entity.ID] and not entity.Removed and not is_hull(entity) then
             for _, cluster in ipairs(clusters) do
                 local list
                 if is_item(entity) then
@@ -1301,10 +1345,17 @@ local function fit_hallways(sub)
 end
 
 -- Hallways built during this load's construction, by outpost ID: { a = gap ID, b = gap ID, horizontal,
--- entity_ids }. IDs only: userdata is not kept from one hook to the other.
+-- entity_ids }. IDs only: userdata is not kept from one hook to the other. Hook 1 sets it (empty when it builds
+-- nothing), so a record means hook 1 ran for the outpost in this load; hook 2 takes it and clears it.
 local built_this_load = {}
 -- End doorway IDs of the side hallways hook 1 removed this load, by outpost ID (set only when it removed one).
 local stale_removed_this_load = {}
+-- Multiplayer diagnostics on the server: its own side-hallway signature by outpost ID (set in hook 2), and the
+-- clients' signatures that came before it: { sub_id, name, signature }. That queue is probably never used: the server
+-- sends the start message and then builds its own level in the same call (GameServer.cs StartGame, SendStartMessage
+-- then GameSession.StartRound), so it reads no client message before its hook 2; it is kept as a cheap safety net.
+local server_signatures = {}
+local early_signatures = {}
 
 -- True when sub is the player outpost whose Submarine constructor is running: still loading, no physics body yet.
 -- While its body is missing its Position is zero, so world and local coordinates agree (Submarine.Position).
@@ -1325,8 +1376,10 @@ end
 -- queued removals and centring): remove stale side hallways, close the seams of the valid ones, then build the new
 -- hallways (closing each one's seams).
 local function build_on_load(sub)
-    built_this_load[sub.ID] = nil -- never let a stale record reach hook 2
+    built_this_load[sub.ID] = {} -- hook 1 ran for this load; never let a stale record reach hook 2
     stale_removed_this_load[sub.ID] = nil
+    server_signatures[sub.ID] = nil
+    early_signatures = {}
     if loaded_module_count(sub) < 2 then return end
     -- With a module not loaded, every side hallway at it would look stale.
     local lost, removed = {}, 0
@@ -1357,7 +1410,7 @@ local function entities_by_id(ids)
     for entity in each(MapEntityStatic.MapEntityList) do
         if wanted[entity.ID] and not entity.Removed then table.insert(list, entity) end
     end
-    return list
+    return sort_by_id(list)
 end
 
 -- Close each listed doorway that is not in a pair with a side hallway now: shut its door (the lock pass makes a
@@ -1386,6 +1439,93 @@ local function close_lost_doors(sub, lost)
     end
 end
 
+-- Multiplayer diagnostics ---------------------------------------------------------------------------------------
+-- Read and logged only: nothing here changes the outpost.
+local NET_SIGNATURE = "OutpostMultiConnect.signature"
+
+local function type_code(entity)
+    if is_hull(entity) then return 1 end
+    if is_gap(entity) then return 2 end
+    if is_item(entity) then return 3 end
+    if is_structure(entity) then return 4 end
+    if is_waypoint(entity) then return 5 end
+    return 6
+end
+
+-- The side hallways' signature line and hash: every saved entity on the outpost that no module owns (the side
+-- hallways, their fixtures and the loose items; docking hulls and gaps are never saved), except items in an
+-- inventory, by ID, hashing each one's type, ID and local Rect. Once players move loose items it changes.
+local function side_signature(sub)
+    local view = outpost_view(sub)
+    local saved = {}
+    for entity in each(MapEntityStatic.MapEntityList) do
+        if not view.owned[entity.ID] and not entity.Removed and is_on_sub(entity, sub) and entity.ShouldBeSaved ~= false
+            and not (is_item(entity) and entity.ParentInventory ~= nil) then
+            table.insert(saved, entity)
+        end
+    end
+    sort_by_id(saved)
+    local hash = 0
+    for _, entity in ipairs(saved) do
+        local r = entity.Rect
+        for _, value in ipairs({ type_code(entity), entity.ID, r.X, r.Y, r.Width, r.Height }) do
+            hash = (hash * 31 + math.floor(value)) % 2147483647
+        end
+    end
+    local signature = string.format("%d", hash)
+    local ids = "none"
+    if #saved > 0 then ids = string.format("%d-%d", saved[1].ID, saved[#saved].ID) end
+    return string.format("multiplayer: %d side hallways, entity IDs %s, signature %s", #side_clusters(view, sub), ids,
+        signature), signature
+end
+
+local function compare_signature(name, server_signature, client_signature)
+    if server_signature == client_signature then
+        log("multiplayer: " .. name .. " matches")
+    else
+        log(string.format("multiplayer: MISMATCH with %s: server %s, client %s", name, server_signature,
+            client_signature))
+    end
+end
+
+-- Server: a client's signature message (outpost ID, signature). One that comes before the server's own hook 2 waits.
+local function on_signature_message(message, client)
+    local ok, err = pcall(function()
+        local sub_id, signature = message.ReadUInt16(), message.ReadString()
+        local name = tostring(client.Name)
+        if server_signatures[sub_id] == nil then
+            table.insert(early_signatures, { sub_id = sub_id, name = name, signature = signature })
+        else
+            compare_signature(name, server_signatures[sub_id], signature)
+        end
+    end)
+    if not ok then log("multiplayer: could not read a client's signature: " .. tostring(err)) end
+end
+
+-- After hook 2 in multiplayer: log the signature line; the server keeps its signature and compares the clients' that
+-- came early, a client sends its own to the server.
+local function report_signature(sub)
+    local line, signature = side_signature(sub)
+    log(line)
+    if SERVER then
+        server_signatures[sub.ID] = signature
+        local waiting = early_signatures
+        early_signatures = {}
+        for _, entry in ipairs(waiting) do
+            if entry.sub_id == sub.ID then
+                compare_signature(entry.name, signature, entry.signature)
+            else
+                table.insert(early_signatures, entry)
+            end
+        end
+    elseif CLIENT then
+        local message = Networking.Start(NET_SIGNATURE)
+        message.WriteUInt16(sub.ID)
+        message.WriteString(signature)
+        Networking.Send(message)
+    end
+end
+
 -- Load hook 2, before SetDevicesPlayerTeamInteractable once the outpost is in place: finish the hallways built in
 -- hook 1 (map-load setup; the constructor ran it only on the DLC's own entity list), reopen every side hallway (the
 -- DLC's lock pass may have sealed it), relink oxygen and align ladders for the new ones, and log near misses.
@@ -1394,13 +1534,20 @@ end
 -- door of each doorway left without a side hallway, then runs the vanilla lock pass itself: the DLC runs it only on
 -- loads where the outpost changed, and a doorway left without a partner must be sealed either way. It seals every
 -- doorway not in a parent link; the reopen below puts each valid side pair back in use.
+-- In multiplayer it acts only when hook 1 ran for the outpost in this load: the DLC also calls the method mid-round
+-- when the outpost becomes player-owned, which on a client comes from a network message, at a different moment on
+-- each machine.
 local function finish_on_load(sub)
-    if Game.IsMultiplayer then return end
     if not is_player_outpost(sub) or count(sub.OutpostModules) < 2 then return end
-    local built = built_this_load[sub.ID] or {}
+    local from_hook1 = built_this_load[sub.ID]
     local lost = stale_removed_this_load[sub.ID]
     built_this_load[sub.ID] = nil
     stale_removed_this_load[sub.ID] = nil
+    if from_hook1 == nil and Game.IsMultiplayer then
+        log("multiplayer: " .. tostring(sub.Info.DisplayName) .. " was not loaded just now, nothing done")
+        return
+    end
+    local built = from_hook1 or {}
     local lost_here, removed = {}, 0
     if loaded_module_count(sub) == count(sub.OutpostModules) then
         guarded("stale side hallway check", function() removed = remove_stale_hallways(sub, lost_here) end)
@@ -1423,23 +1570,27 @@ local function finish_on_load(sub)
     local found, near = find_pairs(outpost_view(sub))
     log_near_misses(near)
     reopen_pairs(found, function(pair, kind) return attempt(sub, pair, kind) end)
-    if #built == 0 then return end
-    guarded("OutpostGenerator.LinkOxygenGenerators", function()
-        OutpostGenerator.LinkOxygenGenerators(sub:GetItems(false), true)
-    end)
-    for _, record in ipairs(built) do
-        if not record.horizontal then
-            for _, pair in ipairs(found) do
-                if pair.a.gap.ID == record.a and pair.b.gap.ID == record.b then
-                    local parent = stand_in(pair.b.module, nil, GapPosition.None)
-                    local child = stand_in(pair.a.module, parent, GapPosition.Top)
-                    child.ThisGap = pair.a.gap
-                    child.PreviousGap = pair.b.gap
-                    guarded("OutpostGenerator.AlignLadders", function() OutpostGenerator.AlignLadders({ child }) end)
+    if #built > 0 then
+        guarded("OutpostGenerator.LinkOxygenGenerators", function()
+            OutpostGenerator.LinkOxygenGenerators(sub:GetItems(false), true)
+        end)
+        for _, record in ipairs(built) do
+            if not record.horizontal then
+                for _, pair in ipairs(found) do
+                    if pair.a.gap.ID == record.a and pair.b.gap.ID == record.b then
+                        local parent = stand_in(pair.b.module, nil, GapPosition.None)
+                        local child = stand_in(pair.a.module, parent, GapPosition.Top)
+                        child.ThisGap = pair.a.gap
+                        child.PreviousGap = pair.b.gap
+                        guarded("OutpostGenerator.AlignLadders", function()
+                            OutpostGenerator.AlignLadders({ child })
+                        end)
+                    end
                 end
             end
         end
     end
+    if Game.IsMultiplayer then guarded("multiplayer signature", function() report_signature(sub) end) end
 end
 
 -- Debug aid only: list candidate pairs, near misses and side hallways in the loaded player outpost.
@@ -1457,6 +1608,7 @@ local function list_pairs()
             end
             log_near_misses(near)
             for _, hull in ipairs(view.side_hulls) do log("  side hallway hull " .. tostring(hull.ID)) end
+            log((side_signature(sub)))
         end
     end
 end
@@ -1501,6 +1653,9 @@ if OMC_TEST then
         side_clusters = side_clusters,
         remove_stale_hallways = remove_stale_hallways,
         fit_hallway = fit_hallway,
+        on_signature_message = on_signature_message,
+        side_signature = side_signature,
+        NET_SIGNATURE = NET_SIGNATURE,
     }
 end
 
@@ -1525,8 +1680,6 @@ RectangleStatic = LuaUserData.CreateStatic("Microsoft.Xna.Framework.Rectangle", 
 -- Cheap early exit for SubmarineBody..ctor, which runs for every submarine: no list types registered and no entity
 -- loop unless sub is the player outpost under construction.
 local function try_build_on_load(sub)
-    -- Multiplayer is not designed yet: each client would build its own hallway with its own entity IDs.
-    if Game.IsMultiplayer then return end
     if sub == nil then error("the new submarine was not passed to the load hook, no side hallways are built") end
     if not is_outpost_under_construction(sub) then return end
     with_real_lists(build_on_load, sub)
@@ -1545,9 +1698,15 @@ local ok_finish, finish_err = pcall(Hook.Patch, "OutpostMultiConnect.playerOutpo
         if not ok then log("error: " .. tostring(err)) end
     end, Hook.HookMethodType.Before)
 if ok_build and ok_finish then
-    log("loaded (v0.2.1)")
+    log("loaded (v0.3.0)")
 else
     log("patch FAILED: " .. tostring(ok_build and finish_err or build_err))
+end
+
+-- Multiplayer diagnostics: the server listens for the clients' side-hallway signatures.
+if SERVER then
+    local ok_net, net_err = pcall(function() Networking.Receive(NET_SIGNATURE, on_signature_message) end)
+    if not ok_net then log("multiplayer: could not listen for client signatures: " .. tostring(net_err)) end
 end
 
 Game.AddCommand("omc_pairs",
