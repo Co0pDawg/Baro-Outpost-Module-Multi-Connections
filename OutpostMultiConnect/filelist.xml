@@ -5,6 +5,6 @@
      hashless types) and Text files are not. With this file every player in a multiplayer game needs this
      exact package (same modversion and files) or is asked to download it. The package hash covers the listed files,
      the name and the modversion, not the Lua, so raise modversion with every release. -->
-<contentpackage name="Outpost Module Multi-Connections" modversion="0.3.0" gameversion="1.15.38.1" corepackage="false" steamworkshopid="3852987100">
+<contentpackage name="Outpost Module Multi-Connections" modversion="0.3.0" gameversion="1.15.41.0" corepackage="false" steamworkshopid="3852987100">
   <Item file="%ModDir%/multiplayer-sync.xml" />
 </contentpackage>
