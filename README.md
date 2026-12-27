@@ -55,3 +55,5 @@ The mod hooks two public game methods the Home & Harbor DLC calls while loading 
 
 The code is MIT licensed (see `LICENSE`). Home & Harbor is a paid Barotrauma DLC; this mod contains
 none of its code and needs it to run.
+
+<sub>🤖 Generated with [Claude Code](https://claude.com/claude-code), built with [Orc-istration](https://github.com/Co0pDawg/Orc-istration) 🧌 in [Orca ADE](https://github.com/stablyai/orca) 🐋</sub>
