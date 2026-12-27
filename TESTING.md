@@ -4,7 +4,7 @@
 `%LOCALAPPDATA%/Daedalic Entertainment GmbH/Barotrauma/`; copy the `.save` file somewhere safe. If your save
 already has side hallways from an earlier build of the mod, start from a backup made before that build.
 
-The mod builds up to **ten** new side hallways per load; multiplayer is a trial (checks 36 to 44). Report each check
+The mod builds up to **ten** new side hallways per load; multiplayer is in beta (checks 36 to 44). Report each check
 as `# pass/fail note`. Console lines start with `[OutpostMultiConnect]`; the logs land in `ConsoleLogs/`. Pairs
 are named by module (`FarmingModule_01 (module 7, gap N)`); the gap IDs in game differ from the IDs in the save.
 
@@ -166,12 +166,12 @@ line.
     `no snap for <module>: lining up with ... would place it below the airlock` (or `would overlap another module`, or
     `is blocked by a restricted module`) and the module stays where the ghost was.
 
-## Multiplayer (trial, two players)
+## Multiplayer (beta, two players)
 
 Two players in a multiplayer campaign that has the Research player outpost (a copy of the save). Use a backup.
 The server (the host, or the dedicated server) and every player need LuaCs and this mod enabled: a machine with the
-package but without LuaCs builds no side hallways and fails the level check, and the mod cannot detect it. This trial
-version is not on the Workshop, so the game cannot offer it for download: copy the same trial `OutpostMultiConnect`
+package but without LuaCs builds no side hallways and fails the level check, and the mod cannot detect it. To
+test a version that is not on the Workshop, which the game cannot offer for download, copy the same `OutpostMultiConnect`
 folder into `LocalMods` on every machine (the host's game, the dedicated server's folder, each player's game). Open the console (F3) on both; the server's lines are in the host's
 console (or the dedicated server's window). Each machine prints `[OutpostMultiConnect] loaded (v0.3.0)`.
 
@@ -194,7 +194,7 @@ console (or the dedicated server's window). Each machine prints `[OutpostMultiCo
     round ends and the next one starts. Both players see the same new side hallway; check 37 passes.
 42. Late join: a player joins mid-round while the outpost is loaded. They load in without an error, the server logs
     `multiplayer: <their name> matches`, and they can walk the side hallways.
-43. Without the mod: a player who does not have the trial package (or has an older version) tries to join. The game
+43. Without the mod: a player who does not have the mod (or has an older version) tries to join. The game
     refuses them, or offers a download only if the server can share that version, before the round; nobody joins
     with a different version. Then a player who has the package but LuaCs disabled joins: expect
     `Level equality check failed` for them (the mod cannot prevent it); note what happens.

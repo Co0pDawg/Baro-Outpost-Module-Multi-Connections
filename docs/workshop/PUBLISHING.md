@@ -1,6 +1,6 @@
 # Publishing to the Steam Workshop
 
-The in-game steps for Barotrauma 1.15.38.1 (first written for 1.15.34.1). One package, `OutpostMultiConnect`, no add-ons. UI names in quotes
+The in-game steps for Barotrauma 1.15.41.0 (first written for 1.15.34.1). One package, `OutpostMultiConnect`, no add-ons. UI names in quotes
 are the game's English texts, cited as `EnglishVanilla.xml:<line>` (in
 `<Barotrauma>/Content/Texts/English/`). Names marked *(Steam)* are Steam's own web pages, not game texts.
 Steps that name no line number name a UI element only.
@@ -51,7 +51,7 @@ Tags must come from the game's list: "Submarine", "Item", "Art", "Environment", 
 "Outpost", "Beacon station", "Wreck", "Ruin", "Weapons", "Equipment", "Medical", "Gameplay mechanics",
 "QOL", "Client-side", "Server-side", "Outdated", "Game mode", "Library" (`EnglishVanilla.xml:9467-9480`).
 "Outpost" names what the mod changes and "QOL" what it is for. Leave "Client-side" and "Server-side" off: in
-multiplayer the server and every client run the mod (a trial since 0.3.0), so it is neither.
+multiplayer the server and every client run the mod (in beta since 0.3.0), so it is neither.
 
 Then press "Publish item" (`EnglishVanilla.xml:215`). On success the game says "... is now available in
 the Steam Workshop!" (`EnglishVanilla.xml:227`). If the item needs the Workshop legal agreement, the game
