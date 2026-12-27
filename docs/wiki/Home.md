@@ -15,17 +15,17 @@ This wiki is for players. It covers version 0.3.0.
   live green and red doorway squares, green planned hallways, and blue existing side hallways.
 - [Commands and settings](Commands-and-Settings.md): the console commands, what each log line means, and the
   `nomulticonnect` flag for module authors.
-- [Limits and FAQ](Limits-and-FAQ.md): multiplayer (an early trial), ten new hallways per load, what cannot snap,
+- [Limits and FAQ](Limits-and-FAQ.md): multiplayer (in beta), ten new hallways per load, what cannot snap,
   and troubleshooting.
 - [Balance](Balance.md): every rule compared with the vanilla game, with the reason where one is given.
 
 ## What you need
 
-- Barotrauma 1.15.38.1 with the Home & Harbor DLC. The mod contains none of the DLC's code and does nothing
+- Barotrauma 1.15.41.0 with the Home & Harbor DLC. The mod contains none of the DLC's code and does nothing
   without it.
 - LuaCs (Lua For Barotrauma), installed and enabled. The side hallways are built by the mod's Lua part.
-- Multiplayer (an early trial): the server and every player need LuaCs and the same version of this mod, enabled.
-  For the trial, every player copies the same package into `LocalMods`. See [Limits and FAQ](Limits-and-FAQ.md).
+- Multiplayer (beta): the server and every player need LuaCs and the same version of this mod, enabled.
+  See [Limits and FAQ](Limits-and-FAQ.md).
 - Optional: CsForBarotrauma (C# scripting in LuaCs), for the builder screen help only. Without it the side
   hallways still connect. See [Builder map](Builder-Map.md).
 

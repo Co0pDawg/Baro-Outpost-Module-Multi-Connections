@@ -4,17 +4,18 @@ Version 0.3.0 is an early release. These are its limits, and answers to the ques
 
 ## Limits
 
-### Multiplayer is an early trial
+### Multiplayer is in beta
 
-Since 0.3.0 the side hallways work in multiplayer campaigns, as a trial. Every machine builds the outpost itself
+Multiplayer is in beta and has had very little testing so far. Please report any issues.
+
+Since 0.3.0 the mod builds side hallways in multiplayer campaigns too. Every machine builds the outpost itself
 from the same save, so the server and every client build, reopen and remove the same side hallways in the same
 order, and nothing about them is sent over the network.
 
 - The server (dedicated or the host) and every player need LuaCs and the same version of this mod, enabled. The mod
   lists one synced file (an empty item file), so the game itself makes a joining player have the server's exact
   version. It offers to download it only when the server can share that version (a published Workshop version, or a
-  server that allows mod downloads); for this trial, every player copies the same trial package into `LocalMods` by
-  hand.
+  server that allows mod downloads).
 - A machine that has the package but not LuaCs builds no side hallways, and the game then fails that player's level
   check (`Level equality check failed`). The mod cannot detect this.
 - After the outpost loads, the server and each client log

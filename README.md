@@ -14,9 +14,9 @@ LuaCs in the Mods menu. `TESTER-README.txt` in the zip has the full usage notes.
 
 Requirements:
 
-- Barotrauma **1.15.38.1** with the **Home & Harbor** DLC. The mod contains no DLC code and does nothing without it.
+- Barotrauma **1.15.41.0** with the **Home & Harbor** DLC. The mod contains no DLC code and does nothing without it.
 - **LuaCs (Lua For Barotrauma)**, installed and enabled.
-- Multiplayer (an early trial): the server (dedicated or the host) and every player need LuaCs and the same version of this mod, enabled. For this trial every player copies the same trial package into `LocalMods` by hand (see below).
+- Multiplayer (beta): the server (dedicated or the host) and every player need LuaCs and the same version of this mod, enabled (see below).
 - Optional: **CsForBarotrauma** (LuaCs with C# scripting on), for the outpost builder help only. Without it the side hallways still connect. The first time a mod with C# loads, LuaCs asks whether to run its C# code. That code runs with full access to your computer, so allow it only if you trust the mod.
 
 **Back up your campaign save first.** A wrong connection can flood the outpost.
@@ -31,10 +31,12 @@ Requirements:
 
 ## Testing status
 
-- **Status: early release (v0.3.0).** It builds up to ten new side hallways per load. Multiplayer is an early trial. See [TESTING.md](TESTING.md) for the in-game checks, including a two-player plan.
+- **Status: early release (v0.3.0).** It builds up to ten new side hallways per load. Multiplayer is in beta. See [TESTING.md](TESTING.md) for the in-game checks, including a two-player plan.
 - The Lua pair rules and the restore path have offline tests against stub game objects (`lua tests/run_tests.lua`), and the pair-rule and snap cases run against the C# port (`dotnet run --project tests/csharp`).
 
-## Multiplayer (early trial)
+## Multiplayer (beta)
+
+Multiplayer is in beta and has had very little testing so far. Please report any issues.
 
 Every machine in a multiplayer game builds the outpost itself from the same campaign save; the outpost is not sent
 over the network. So the server and every client run the mod's two load steps, doing the same things in the same
@@ -46,8 +48,7 @@ hallways do.
   item file (`<Items>` with no items) that changes nothing in game. `Item` files are synced; `Other` files (and the
   other hashless types) and `Text` files are not, so neither would do. With it, a joining player must have the
   server's exact package. The game offers to download it only when the server can share that version (a published
-  Workshop version, or a server that allows mod downloads); for this unpublished trial, every player copies the
-  same trial package into `LocalMods` by hand. The package hash covers the listed files, the mod's name and its
+  Workshop version, or a server that allows mod downloads). The package hash covers the listed files, the mod's name and its
   `modversion`, not the Lua, so every release raises `modversion`.
 - **LuaCs on every machine.** The server (dedicated or the host) and every player need LuaCs and this mod enabled. A machine that has the package but not LuaCs builds no side hallways, and the game then fails that player's level check (`Level equality check failed`); the mod cannot detect this.
 - **Log lines to check.** After the outpost loads, the server and each client log
@@ -60,7 +61,7 @@ hallways do.
 
 ## Known issues
 
-- Multiplayer is an early trial (see above), and up to ten new side hallways are built per load.
+- Multiplayer is in beta (see above), and up to ten new side hallways are built per load.
 - A pair can still fail when the hallway is built (no hallway module fits, or the game's hallway code stops early). The mod then removes everything the attempt added, puts both doorways back as they were, and logs `FAILED, left sealed: <reason>`; a failed pair does not use up one of the ten slots.
 - More in [docs/reference.md](docs/reference.md) and the wiki's [Limits and FAQ](docs/wiki/Limits-and-FAQ.md).
 
