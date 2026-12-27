@@ -38,13 +38,13 @@ Open the console with F3. Every line the mod prints starts with [b][OutpostMulti
 
 [h2]Requirements[/h2]
 [list]
-[*]Barotrauma 1.15.38.1 with the [b]Home & Harbor[/b] DLC.
-[*][b]Lua For Barotrauma[/b] (LuaCs), required: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2559634234]Lua For Barotrauma[/url]. Installed and enabled.
+[*]Barotrauma 1.15.41.0 with the [b]Home & Harbor[/b] DLC.
+[*][b]Lua For Barotrauma[/b] (LuaCs), required: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2559634234]Lua For Barotrauma[/url]. Installed and enabled. In multiplayer, the server and every player need LuaCs and this mod.
 [*]Optional: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2795927223]Cs For Barotrauma[/url], for the builder screen help only.
 [/list]
 
 [h2]Load order[/h2]
-Any position. The mod has no XML content.
+Any position. The mod's only XML content is one empty item file.
 
 [h2]Compatibility[/h2]
 [list]
@@ -55,17 +55,17 @@ Any position. The mod has no XML content.
 [/list]
 
 [h2]Multiplayer[/h2]
-The mod does nothing in multiplayer yet. It loads and logs its load line, but builds no side hallways and logs no pairs when the outpost loads. Single player only for now.
+Multiplayer is in beta and has had very little testing so far. Please report any issues.
 
 [h2]Known issues[/h2]
 [list]
-[*]0.2.1 is a new release, so back up your campaign save first.
+[*]0.3.0 is a new release, so back up your campaign save first.
 [*]Up to ten new side hallways are built per load. Any further pairs connect on later loads.
 [*]Doorways must line up within 4 px. Without the C# part there is no snap, so move the module by hand until the console's near-miss line goes away.
 [*]Placing or dragging moves a module along one axis only, so an offset across that axis cannot be snapped.
 [*]A cabinet or bracket in a side hallway that still holds items stops that hallway's removal, so those items are not dropped. Empty it first.
 [*]A Home & Harbor update may switch off parts of the C# builder help. The console names what is missing, and the side hallways still connect.
-[*]Single player only, as above.
+[*]Multiplayer is in beta, as above.
 [/list]
 
 [h2]Source[/h2]

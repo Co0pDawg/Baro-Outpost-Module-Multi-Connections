@@ -4,6 +4,8 @@
 -- outpost (campaign save, save-file IDs), written left, bottom, right, top with y up; the cases that need other
 -- geometry shift those rects and say so.
 
+-- luacheck: globals CLIENT SERVER Networking
+
 local script_dir = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local init_path = script_dir .. "/../OutpostMultiConnect/Lua/Autorun/init.lua"
 
@@ -73,6 +75,7 @@ local function new_world()
         entities = List.new(), doors = List.new(), docks = List.new(), next_id = 20000, logs = {},
         calls = { map_loaded = {}, oxygen = {}, ladders = {}, lock = {}, generate = 0 },
         registered = {}, unregistered = {}, offset = { x = 0, y = 0 },
+        actions = {}, sent = {}, -- what the mod did to entities, in order; net messages it sent
     }
     world.sub = { ID = SUB_ID }
     return world
@@ -81,6 +84,7 @@ end
 local function remove_entity(entity)
     -- Hull.Remove re-links every gap unless the outpost is loading: count removals made outside a load.
     if not (world.sub and world.sub.Loading) then world.removed_unloaded = (world.removed_unloaded or 0) + 1 end
+    table.insert(world.actions, "remove " .. entity.ID)
     entity.Removed = true
     world.entities:Remove(entity)
     for _, linked in ipairs(entity.linkedTo) do linked.linkedTo:Remove(entity) end
@@ -120,7 +124,10 @@ local function new_entity(type_name, fields)
     entity.IsDisabled = entity.IsDisabled or false
     entity.Removed = false
     entity.linkedTo = List.new()
-    entity.SetDisabled = entity.SetDisabled or function(self, disabled) self.IsDisabled = disabled end
+    entity.SetDisabled = entity.SetDisabled or function(self, disabled)
+        table.insert(world.actions, "disable " .. self.ID .. " " .. tostring(disabled))
+        self.IsDisabled = disabled
+    end
     entity.Remove = function(self) remove_entity(self) end
     world.entities:Add(entity)
     return entity
@@ -191,6 +198,7 @@ local function item(fields)
     fields.IsLadder = fields.IsLadder or false
     fields.GetComponentString = function(self, name) return self.components[name] end
     fields.Move = function(self, amount)
+        table.insert(world.actions, "move " .. self.ID .. " " .. amount.X .. "," .. amount.Y)
         self.Rect.X, self.Rect.Y = self.Rect.X + amount.X, self.Rect.Y + amount.Y
     end
     fields.FindHull = function(self)
@@ -206,6 +214,7 @@ local function item(fields)
         return self.CurrentHull
     end
     fields.SetDisabled = function(self, disabled)
+        table.insert(world.actions, "disable " .. self.ID .. " " .. tostring(disabled))
         self.IsDisabled = disabled
         if self.door ~= nil then self.door.gap:SetDisabled(disabled) end
         for _, connection in ipairs(self.Connections) do
@@ -329,13 +338,18 @@ local statics = {
         GenerateHallway = function(sub, location_type, child, params)
             world.calls.generate = world.calls.generate + 1
             world.calls.generate_args = { sub = sub, location_type = location_type, child = child, params = params }
+            table.insert(world.actions, "generate " .. child.ThisGap.ID .. " " .. child.PreviousGap.ID)
             return world.generate(child)
         end,
         LinkOxygenGenerators = function(items, remove_existing)
             table.insert(world.calls.oxygen, { items = items, remove_existing = remove_existing })
+            table.insert(world.actions, "link oxygen " .. tostring(items) .. " " .. tostring(remove_existing))
         end,
         AlignLadders = function(modules)
             table.insert(world.calls.ladders, modules)
+            local m = modules[1]
+            table.insert(world.actions, "align ladders " .. m.ThisGap.ID .. " " .. m.PreviousGap.ID .. " "
+                .. tostring(m.ThisGapPosition))
         end,
         -- Vanilla LockUnusedDoors, mirrored for the doorways in these tests: every module doorway not in a parent
         -- link, whose door may be used between modules, is sealed the way a door with no linked structure is
@@ -343,6 +357,7 @@ local statics = {
         -- in-use branch, docking ports, gaps between two hulls of one module, doors with linked structures, waypoints.
         LockUnusedDoors = function(modules, remove_unused_gaps)
             table.insert(world.calls.lock, { modules = modules, remove_unused_gaps = remove_unused_gaps })
+            table.insert(world.actions, "lock unused doors " .. #modules .. " " .. tostring(remove_unused_gaps))
             local used = {}
             for _, m in ipairs(modules) do
                 if m.ThisGap then used[m.ThisGap.ID] = true end
@@ -365,6 +380,9 @@ local statics = {
     ["Barotrauma.MapEntity"] = setmetatable({
         MapLoaded = function(entities, update_hulls)
             table.insert(world.calls.map_loaded, { entities = entities, update_hulls = update_hulls })
+            local ids = {}
+            for _, entity in ipairs(entities) do ids[#ids + 1] = entity.ID end
+            table.insert(world.actions, "map loaded " .. table.concat(ids, ",") .. " " .. tostring(update_hulls))
         end,
     }, { __index = function(_, key) if key == "MapEntityList" then return world.entities end end }),
     ["Barotrauma.Items.Components.Door"] = setmetatable({}, {
@@ -376,6 +394,7 @@ local statics = {
         __new = function(x, y, width, height)
             world.rects_made = world.rects_made or {}
             table.insert(world.rects_made, { loading = world.sub.Loading == true })
+            table.insert(world.actions, "rect " .. x .. "," .. y .. "," .. width .. "," .. height)
             return { X = x, Y = y, Width = width, Height = height }
         end,
     },
@@ -409,11 +428,32 @@ Game = {
 Vector2 = { __new = function(x, y) return { X = x, Y = y } end }
 Submarine = { Loaded = List.new() }
 Level = { Loaded = nil }
+-- LuaCs Networking: a message records what is written to it; Receive keeps the handler by message name.
+local receives = {}
+Networking = {
+    Start = function(name)
+        local message = { name = name, values = {} }
+        message.WriteUInt16 = function(value) table.insert(message.values, value) end
+        message.WriteString = function(value) table.insert(message.values, value) end
+        return message
+    end,
+    Send = function(message) table.insert(world.sent, message) end,
+    Receive = function(name, fn) receives[name] = fn end,
+}
 OMC_TEST = {}
 print = function(text) if world ~= nil then table.insert(world.logs, text) end end
 
+-- The LuaCs globals as each machine sees them: single player (CLIENT, not multiplayer), a server, a client.
+local function set_role(role)
+    Game.IsMultiplayer = role ~= "single"
+    SERVER = role == "server"
+    CLIENT = role ~= "server"
+end
+
 new_world()
+set_role("server") -- loaded as a server, so the script registers its listener; single player from here on
 dofile(init_path)
+set_role("single")
 local api = OMC_TEST.api
 
 local function logs_text() return table.concat(world.logs, "\n") end
@@ -453,7 +493,9 @@ local function load_outpost(sub, offset, between, before_body)
     finish_hook.fn(nil, { outpost = sub })
 end
 check("omc_pairs command added", commands["omc_pairs"] ~= nil)
-has("loaded line", logs_text(), "[OutpostMultiConnect] loaded (v0.2.1)")
+has("loaded line", logs_text(), "[OutpostMultiConnect] loaded (v0.3.0)")
+check("server listens for client signatures", api.NET_SIGNATURE == "OutpostMultiConnect.signature"
+    and receives[api.NET_SIGNATURE] == api.on_signature_message)
 check("list types not left registered at load",
     not world.registered["System.Collections.Generic.List`1[[Barotrauma.PlacedModule, Barotrauma]]"]
     and not world.registered["System.Collections.Generic.List`1[[Barotrauma.MapEntity, Barotrauma]]"])
@@ -1075,17 +1117,16 @@ do -- A module added between InitializeLoadedModules and SubmarineBody..ctor (Pr
         and c_gap.linkedTo:Contains(hall))
 end
 
-do -- The load hook says so when it gets no submarine (the game renamed the constructor's parameter), except in
-   -- multiplayer, where it does nothing anyway.
-    new_world()
-    build_hook.fn(nil, {})
-    has("load hook without a sub: logged", logs_text(), "error: ")
-    has("load hook without a sub: why", logs_text(), "no side hallways are built")
-    new_world()
-    Game.IsMultiplayer = true
-    build_hook.fn(nil, {})
-    Game.IsMultiplayer = false
-    eq("load hook without a sub, multiplayer: no log", logs_text(), "")
+do -- The load hook says so when it gets no submarine (the game renamed the constructor's parameter), on every
+   -- machine.
+    for _, role in ipairs({ "single", "server", "client" }) do
+        new_world()
+        set_role(role)
+        build_hook.fn(nil, {})
+        set_role("single")
+        has("load hook without a sub, " .. role .. ": logged", logs_text(), "error: ")
+        has("load hook without a sub, " .. role .. ": why", logs_text(), "no side hallways are built")
+    end
 end
 
 do -- A module removed between InitializeLoadedModules and SubmarineBody..ctor (ApplyPendingModuleRemovals) has its
@@ -1115,14 +1156,6 @@ do -- A module removed between InitializeLoadedModules and SubmarineBody..ctor (
     eq("removed before body ctor: removed while loading (hook 1)", world.removed_unloaded, nil)
     eq("removed before body ctor: Farming door closed", f_door.IsOpen, false)
     eq("removed before body ctor: Farming door sealed", f_door.Stuck, 100)
-end
-
-do -- In multiplayer both hooks do nothing.
-    local w = farming_crew()
-    Game.IsMultiplayer = true
-    load_outpost(w.sub)
-    Game.IsMultiplayer = false
-    eq("multiplayer: no log", #world.logs, 0)
 end
 
 do -- Single player: lists are registered only while each hook runs; the near miss is logged.
@@ -1838,6 +1871,347 @@ do -- A fit that throws logs one line and changes nothing; the build step and th
     eq("fit throws: hallway unchanged", rect_edges(w.fc_hall), "480,436,640,644")
     has("fit throws: build step ran", text, "2 candidate pair(s) in Research")
     has("fit throws: reopen ran", text, "gap 4226): distance 161 px, offset 2 px: reopened")
+end
+
+-- Multiplayer ------------------------------------------------------------------------------------------------------
+-- Every machine loads the outpost itself, so the server and each client must do the same things in the same order.
+
+-- Everything a load did to entities and every game call it made (with arguments and entity IDs), in order, the call
+-- counts, its log lines but the multiplayer ones, and the end state with every rect and door. Links are sorted: the
+-- stub relinks a gap in its entity list's order, where the game uses its hull list.
+local function trace()
+    local logs, entities, lines = {}, {}, {}
+    for _, line in ipairs(world.logs) do
+        if not line:find("multiplayer", 1, true) then logs[#logs + 1] = line end
+    end
+    for _, entity in ipairs(world.entities) do entities[#entities + 1] = entity end
+    table.sort(entities, function(x, y) return x.ID < y.ID end)
+    for _, entity in ipairs(entities) do
+        local links = {}
+        for _, linked in ipairs(entity.linkedTo) do links[#links + 1] = linked.ID end
+        table.sort(links)
+        local r = entity.Rect
+        local line = string.format("%d disabled=%s links=%s rect=%s", entity.ID, tostring(entity.IsDisabled),
+            table.concat(links, ","), r and (r.X .. "," .. r.Y .. "," .. r.Width .. "," .. r.Height) or "-")
+        if entity.door then
+            line = line .. " stuck=" .. tostring(entity.door.Stuck) .. " nonint=" .. tostring(entity.NonInteractable)
+                .. " locked=" .. tostring(entity.door.panel.TemporarilyLocked)
+                .. " open=" .. tostring(entity.door.IsOpen)
+        end
+        lines[#lines + 1] = line
+    end
+    local calls = world.calls
+    local counts = string.format("generate=%d map_loaded=%d oxygen=%d ladders=%d lock=%d get_items=%s", calls.generate,
+        #calls.map_loaded, #calls.oxygen, #calls.ladders, #calls.lock, tostring(calls.get_items))
+    return table.concat(world.actions, "\n") .. "\n--\n" .. counts .. "\n--\n" .. table.concat(logs, "\n") .. "\n--\n"
+        .. table.concat(lines, "\n")
+end
+
+local function signature_line()
+    for _, line in ipairs(world.logs) do
+        if line:find("side hallways, entity IDs", 1, true) then return line end
+    end
+    return nil
+end
+
+-- Cooper's save with Crew 2 px further right and the Admin/Medical hallway gone, plus a Storage module far away
+-- whose open door leads into a side hallway with no other end, and a side hallway at no doorway. Each loose item in
+-- those two is moved out and both are removed in hook 1; hook 1 closes the 2 px seam of the Farming/Crew hallway and
+-- builds an up-down Admin/Medical hallway (a hull and a waypoint); hook 2 runs the map-load setup on it, closes the
+-- Storage door, runs the lock pass, reopens both pairs (doors sealed, two waypoints in each Admin/Medical doorway),
+-- relinks oxygen and aligns the new hallway's ladders. So every step of both hooks runs.
+local function mp_outpost()
+    local w = save_outpost({ crew_dx = 2 })
+    w.am_hall:Remove()
+    for _, part in ipairs(w.am_parts) do part:Remove() end
+    w.s_hull, w.s_gap = hull({ 9710, 3000, 2000, 3400, 2200 }), gap({ 9711, 3383, 2010, 3417, 2190, true })
+    w.storage = module(9, "StorageModule_01", { w.s_hull, w.s_gap })
+    w.sub.OutpostModules:Add(w.storage)
+    w.s_door = open_door(w.s_gap, w.storage)
+    w.s_door.IsOpen = true
+    w.s_hall = hull({ 9712, 3400, 2010, 3500, 2190 })
+    w.s_wall = structure(3410, 2020, 3490, 2030, false, { ID = 9714 })
+    w.s_loose = pickable({ 9713, 3420, 2120, 20, 20 })
+    hull({ 9820, 2000, 2000, 2160, 2100 })
+    pickable({ 9821, 2050, 2050, 20, 20 })
+    w.f_door = open_door(w.f_gap, w.farming)
+    for _, side in ipairs({ { w.a_gap, w.admin }, { w.m_gap, w.medical } }) do
+        local door = door_in(side[1])
+        side[2].Entities:Add(door.Item)
+        waypoint({ ConnectedGap = side[1], IsDisabled = true })
+        waypoint({ ConnectedGap = side[1], IsDisabled = true })
+    end
+    local up_down = vanilla_like_hallway(9960, w.a_hull, w.m_hull, false)
+    world.generate = function(child)
+        local list = up_down(child)
+        list:Add(waypoint({ ID = 9961, WorldRect = rect(130, -530, 136, -524) }))
+        return list
+    end
+    world.actions = {}
+    return w
+end
+
+-- One load as `role`; reorder(list) reorders MapEntityList before each hook. Returns the trace and the world.
+local function mp_run(role, reorder)
+    local w = mp_outpost()
+    if reorder then reorder(world.entities) end
+    set_role(role)
+    load_outpost(w.sub, nil, function()
+        if reorder then reorder(world.entities) end
+    end)
+    set_role("single")
+    return trace(), w
+end
+
+local function reverse(list)
+    local n = #list
+    for i = 1, math.floor(n / 2) do list[i], list[n + 1 - i] = list[n + 1 - i], list[i] end
+end
+
+-- A message as a client's arrives at the server: its values read back in order.
+local function incoming(...)
+    local values, i = { ... }, 0
+    local function read()
+        i = i + 1
+        return values[i]
+    end
+    return { ReadUInt16 = read, ReadString = read }
+end
+
+do -- M1/M8: a server and a client load the same outpost with the same actions, the same game calls, the same end
+   -- state and the same signature, and do what single player does.
+    local server, w = mp_run("server")
+    local server_line = signature_line()
+    for _, step in ipairs({ "rect 479,644,163,208", "remove 9712", "move 9713 ", "remove 9820", "move 9821 ",
+        "generate 3542 3836", "map loaded 9960,9961 false", "lock unused doors 5 true",
+        "link oxygen items-of-outpost true", "align ladders 3542 3836 Top" }) do
+        has("same load: step ran: " .. step, server, step)
+    end
+    eq("same load: Storage door closed", w.s_door.IsOpen, false)
+    check("same load: signature line", server_line ~= nil and server_line:find(
+        "^%[OutpostMultiConnect%] multiplayer: 2 side hallways, entity IDs 2662%-%d+, signature %d+$") ~= nil,
+        tostring(server_line))
+    local client = mp_run("client")
+    check("same load: client does what the server does", client == server, client)
+    eq("same load: client signature", signature_line(), server_line)
+    local single = mp_run("single")
+    check("same load: single player does the same", single == server, single)
+    eq("same load: no signature line in single player", signature_line(), nil)
+end
+
+do -- M5: a different MapEntityList order (reversed) gives the same actions and the same signature.
+    local server = mp_run("server")
+    local line = signature_line()
+    local reversed = mp_run("server", reverse)
+    check("reordered list: same actions and state", reversed == server, reversed)
+    eq("reordered list: same signature", signature_line(), line)
+    local client = mp_run("client", reverse)
+    check("reordered list on a client: same actions and state", client == server, client)
+end
+
+do -- M3: in multiplayer, hook 2 outside a load (the outpost became player-owned mid-round) does nothing; single
+   -- player still reopens there, as before.
+    local w = mp_outpost()
+    set_role("client")
+    load_outpost(w.sub)
+    -- the doors sealed again, as a lock pass would, then the mid-round call
+    statics["Barotrauma.OutpostGenerator"].LockUnusedDoors(w.sub.OutpostModules, true)
+    world.actions, world.logs, world.sent = {}, {}, {}
+    local before = trace()
+    finish_hook.fn(nil, { outpost = w.sub })
+    set_role("single")
+    eq("mid-round: nothing changed", trace(), before)
+    eq("mid-round: one line", #world.logs, 1)
+    has("mid-round: why", world.logs[1], "multiplayer: Research was not loaded just now, nothing done")
+    eq("mid-round: nothing sent", #world.sent, 0)
+    finish_hook.fn(nil, { outpost = w.sub })
+    has("mid-round, single player: reopened as before", logs_text(), "reopened (hallway already there)")
+end
+
+do -- M4: in multiplayer the hallway's location type is the loading level's start location's; single player keeps
+   -- the campaign map's current location; with no level, multiplayer passes nil.
+    for _, case in ipairs({ { "server", "start location" }, { "client", "start location" },
+        { "single", "map location" } }) do
+        local w = farming_crew()
+        Level.Loaded = { StartLocation = { Type = "start location" } }
+        Game.GameSession = { Map = { CurrentLocation = { Type = "map location" } } }
+        world.generate = function() return List.new({ hull({ 9500, 368, 830, 528, 1020 }) }) end
+        set_role(case[1])
+        load_outpost(w.sub)
+        set_role("single")
+        eq("location type, " .. case[1], world.calls.generate_args and world.calls.generate_args.location_type,
+            case[2])
+    end
+    local w = farming_crew()
+    Level.Loaded = nil
+    world.generate = function() return List.new({ hull({ 9500, 368, 830, 528, 1020 }) }) end
+    set_role("client")
+    load_outpost(w.sub)
+    set_role("single")
+    Game.GameSession = nil
+    eq("location type, no level: built", world.calls.generate, 1)
+    eq("location type, no level: nil", world.calls.generate_args and world.calls.generate_args.location_type, nil)
+end
+
+do -- M6: a client sends its signature; the server compares each client's with its own and logs the result.
+    mp_run("client")
+    local line = signature_line()
+    local signature = (line or ""):match("signature (%d+)$")
+    eq("client: one message", #world.sent, 1)
+    local message = world.sent[1]
+    eq("client: message name", message and message.name, "OutpostMultiConnect.signature")
+    eq("client: message values", message and table.concat(message.values, " "), SUB_ID .. " " .. tostring(signature))
+    mp_run("server")
+    eq("server: sends nothing", #world.sent, 0)
+    eq("server: same signature", signature_line(), line)
+    api.on_signature_message(incoming(SUB_ID, signature), { Name = "Alice" })
+    api.on_signature_message(incoming(SUB_ID, "123"), { Name = "Bob" })
+    has("server: match logged", logs_text(), "[OutpostMultiConnect] multiplayer: Alice matches")
+    has("server: mismatch logged", logs_text(),
+        "[OutpostMultiConnect] multiplayer: MISMATCH with Bob: server " .. tostring(signature) .. ", client 123")
+    mp_run("single")
+    eq("single player: sends nothing", #world.sent, 0)
+end
+
+do -- M6: a client signature that reaches the server between its hooks is compared once the server's is known.
+    local w = mp_outpost()
+    set_role("server")
+    load_outpost(w.sub, nil, function()
+        api.on_signature_message(incoming(SUB_ID, "4"), { Name = "Carol" })
+        check("early signature: waits", not logs_text():find("Carol", 1, true), logs_text())
+    end)
+    set_role("single")
+    local signature = (signature_line() or ""):match("signature (%d+)$")
+    has("early signature: compared after hook 2", logs_text(),
+        "multiplayer: MISMATCH with Carol: server " .. tostring(signature) .. ", client 4")
+end
+
+do -- M6: a send that fails, or a message that does not read, only logs; the load is the same.
+    local plain = mp_run("client")
+    local send = Networking.Send
+    Networking.Send = function() error("no connection") end
+    local broken = mp_run("client")
+    Networking.Send = send
+    has("send fails: logged", logs_text(), "multiplayer signature failed: ")
+    check("send fails: same load", broken == plain, broken)
+    new_world()
+    api.on_signature_message({ ReadUInt16 = function() error("short message") end }, { Name = "Dave" })
+    has("unreadable message: logged", logs_text(), "multiplayer: could not read a client's signature: ")
+end
+
+do -- M5: a build that fails leaves the same state whatever order MapEntityList has when restore runs.
+    local function failed_build(reorder)
+        local w = mp_outpost()
+        world.generate = function()
+            local list = List.new({ hull({ 9972, 5000, 5000, 5100, 5100 }), item({ ID = 9974 }), item({ ID = 9973 }) })
+            if reorder then reorder(world.entities) end
+            return list
+        end
+        set_role("server")
+        load_outpost(w.sub)
+        set_role("single")
+        return trace()
+    end
+    local plain = failed_build()
+    has("failed build: restored", plain, "FAILED, left sealed: gap 3542 does not link to the hallway")
+    has("failed build: added entities removed in ID order", plain, "remove 9972\nremove 9973\nremove 9974")
+    local reordered = failed_build(reverse)
+    check("failed build, reordered list: same actions and state", reordered == plain, reordered)
+end
+
+do -- M5: candidates tied on rank, distance and offset are taken in gap ID order, whatever the modules' entity order:
+   -- Farming's doorway faces two Crew doorways 2 px above and 2 px below it (the lower ID wins), and two Farming
+   -- doorways (2 px above and below) face Crew's one doorway (the lower ID wins).
+    local function tied(order, crew_side)
+        new_world()
+        local f_hull, c_hull = hull(FARMING_HULL), hull(CREW_HULL)
+        local f_gaps, c_gaps
+        if crew_side then
+            f_gaps = { gap(shift(FARMING_GAP, 0, -3)) } -- centre 924, level with Crew's real doorway
+            c_gaps = { gap(shift(CREW_GAP, 0, 2, 3778)), gap(shift(CREW_GAP, 0, -2, 3777)) }
+        else
+            f_gaps = { gap(shift(FARMING_GAP, 0, -1, 4454)), gap(shift(FARMING_GAP, 0, -5, 4453)) }
+            c_gaps = { gap(CREW_GAP) }
+        end
+        local list = crew_side and c_gaps or f_gaps
+        if order then list[1], list[2] = list[2], list[1] end
+        local f_entities, c_entities = { f_hull }, { c_hull }
+        for _, g in ipairs(f_gaps) do f_entities[#f_entities + 1] = g end
+        for _, g in ipairs(c_gaps) do c_entities[#c_entities + 1] = g end
+        local found = pairs_of(outpost({ module(7, "FarmingModule_01", f_entities),
+            module(5, "CrewModule_02", c_entities) }))
+        return #found .. " " .. (found[1] and (found[1].a.gap.ID .. "-" .. found[1].b.gap.ID) or "none")
+    end
+    eq("tied on the a doorway: lower b gap", tied(false, true), "1 4452-3777")
+    eq("tied on the a doorway, other order: lower b gap", tied(true, true), "1 4452-3777")
+    eq("tied on the b doorway: lower a gap", tied(false, false), "1 4453-3776")
+    eq("tied on the b doorway, other order: lower a gap", tied(true, false), "1 4453-3776")
+end
+
+do -- M6: the signature covers every saved unowned entity's type, ID and rect, and nothing else.
+    local function signature_of(change)
+        local w = save_outpost()
+        if change then change(w) end
+        return api.side_signature(w.sub)
+    end
+    local line, base = signature_of()
+    eq("signature: line", line, "multiplayer: 2 side hallways, entity IDs 2662-5960, signature " .. tostring(base))
+    eq("signature: same world, same signature", select(2, signature_of()), base)
+    local changes = {
+        { "hull 1 px wider", function(w) w.am_hall.Rect.Width = w.am_hall.Rect.Width + 1 end },
+        { "hull 1 px lower", function(w) w.fc_hall.Rect.Y = w.fc_hall.Rect.Y - 1 end },
+        { "one more gap", function() gap({ 9990, 500, 500, 510, 600, true }) end },
+        { "hull ID shifted past a neighbour", function(w) w.am_hall.ID = 5959 end },
+        { "loose item ID shifted, order kept", function(w) w.bag.ID = 2663 end },
+        { "loose item moved", function(w) w.bag.Rect.X = w.bag.Rect.X + 1 end },
+        { "fixture removed", function(w) w.vent:Remove() end },
+        { "a structure became a waypoint", function(w) w.fc_parts[1]._type = "Barotrauma.WayPoint" end },
+    }
+    for _, case in ipairs(changes) do
+        local _, changed = signature_of(case[2])
+        check("signature differs: " .. case[1], changed ~= base, tostring(changed))
+    end
+    local unchanged = {
+        { "item in an inventory moved", function(w) w.bag_contents[1].Rect.X = 0 end },
+        { "module-owned wall moved", function(w) w.f_wall.Rect.X = 0 end },
+        { "docking hull", function() hull({ 9991, 2000, 2000, 2100, 2100 }).ShouldBeSaved = false end },
+        { "other submarine's structure moved", function(w) w.foreign.Rect.X = 0 end },
+    }
+    for _, case in ipairs(unchanged) do
+        local _, same = signature_of(case[2])
+        eq("signature unchanged: " .. case[1], same, base)
+    end
+end
+
+do -- M2: filelist.xml lists the synced item file, the file exists and holds an empty item list, and modversion is
+   -- the version in the load line.
+    local root = script_dir .. "/../OutpostMultiConnect/"
+    local function read(path)
+        local file = io.open(path, "r")
+        if file == nil then return nil end
+        local text = file:read("a")
+        file:close()
+        return text
+    end
+    local filelist = read(root .. "filelist.xml") or ""
+    local listed = filelist:match('<Item file="%%ModDir%%/([%w%-_%.]+)" />')
+    eq("filelist: lists the sync file as an Item", listed, "multiplayer-sync.xml")
+    local sync = listed and read(root .. listed)
+    check("filelist: the sync file exists", sync ~= nil)
+    check("filelist: the sync file is an empty item list", sync ~= nil and sync:find("<Items>%s*</Items>") ~= nil,
+        tostring(sync))
+    local modversion = filelist:match('modversion="([^"]+)"')
+    local init = read(init_path) or ""
+    eq("filelist: modversion matches the load line", init:match('log%("loaded %(v([^)]+)%)"%)'), modversion)
+end
+
+do -- omc_pairs prints the same signature line as hook 2.
+    local _, w = mp_run("server")
+    local line = signature_line()
+    world.logs = {}
+    Submarine.Loaded = List.new({ w.sub })
+    commands["omc_pairs"]()
+    eq("omc_pairs: signature line", signature_line(), line)
 end
 
 real_print(string.format("%d passed, %d failed", passed, failed))

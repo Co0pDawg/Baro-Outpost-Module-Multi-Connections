@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (multiplayer beta)
+
+- Beta: side hallways are now built in multiplayer campaigns too. This has had very little testing so far, so please
+  report any issues. The server and every client build, reopen and remove the
+  same side hallways in the same order while the outpost loads, so they agree without sending anything.
+- Every player needs the same version of the mod: the mod now lists an empty item file, so the game makes a joining
+  player have the server's exact version (it offers a download only when the server can share that version).
+- The server and every player need LuaCs and the mod enabled. A machine with the package but without LuaCs builds no
+  side hallways and fails the game's level check; the mod cannot detect this.
+- Multiplayer check: after the outpost loads, the server and each client log a signature of the side hallways, each
+  client sends its signature to the server, and the server logs whether it matches. `omc_pairs` prints the same line.
+- If the outpost becomes yours in the middle of a multiplayer round, the mod waits for the next load.
+- Marked compatible with Barotrauma 1.15.41.0.
+
 ## 0.2.1 (2026-12-15)
 
 - Fixed the builder map part (optional C#) crashing the first time the outpost builder opened in 0.2.0. Existing side
